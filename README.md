@@ -2,8 +2,9 @@
 
 **DriftGuard** is a self-hostable control plane and verification layer for **phased, zero-downtime language and runtime migrations** (for example, migrating services or hot paths from Python or Node.js to Rust). Instead of relying solely on aggregate HTTP metrics or ad-hoc SQL checks, it correlates mirrored request/response pairs with database mutation fingerprints on a shared `trace_key`, computes deterministic semantic diffs, and evaluates sliding-window `PASS`, `HOLD`, and `ROLLBACK` cutover gates with immutable audit logs.
 
-[![Status](https://img.shields.io/badge/Status-Phase%201.1%20Complete%20%28Contracts%20%26%20Schema%29-yellow)](docs/roadmap.md)
+[![Status](https://img.shields.io/badge/Status-Phase%201%20(1.1%20%2B%201.2)%20Complete-yellow)](docs/roadmap.md)
 [![Contracts](https://img.shields.io/badge/%40driftguard%2Fcontracts-TypeScript%20%28Zero%20Runtime%20Deps%29-3178C6?logo=typescript&logoColor=white)](packages/contracts/src/index.ts)
+[![Diff](https://img.shields.io/badge/%40driftguard%2Fdiff-Semantic%20Diff%20%26%20Replay%20CLI-3178C6?logo=typescript&logoColor=white)](packages/diff/src/index.ts)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2013%2B-4169E1?logo=postgresql&logoColor=white)](db/migrations/0001_initial_schema.sql)
 [![NestJS](https://img.shields.io/badge/Planned%20Control%20Plane-NestJS%20%2B%20TypeScript-E0234E?logo=nestjs&logoColor=white)](docs/architecture.md)
 [![Next.js](https://img.shields.io/badge/Planned%20UI-Next.js%20App%20Router-black?logo=next.js&logoColor=white)](docs/architecture.md)
@@ -15,7 +16,7 @@
 ---
 
 > [!NOTE]
-> **Project Status (Sub-Phase 1.1 Implemented):** DriftGuard now includes the **Phase 1.1 PostgreSQL schema migration, rollback/seed scripts, `@driftguard/contracts` package (zero runtime dependencies), fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 verification helpers, Draft 2020-12 JSON Schema, fixtures, and 41 automated contract/schema tests**. The semantic diff/replay engine (1.2), shadow proxy (2.x), NestJS API server (3.x), Next.js console (4.1), and benchmark demo harness (4.2) have not been built yet.
+> **Project Status (Phase 1 — Sub-Phases 1.1 + 1.2 Implemented):** DriftGuard now includes the **Phase 1.1 PostgreSQL schema migration, rollback/seed scripts, `@driftguard/contracts` package (zero runtime dependencies), fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 verification helpers, Draft 2020-12 JSON Schema, and 43 contract/schema tests**, plus the **Phase 1.2 `@driftguard/diff` deterministic semantic diff engine, `driftguard-replay` CLI, 18 core replay fixtures, and 41 passing diff/replay tests (1 Windows symlink skip)**. The `v0.1.0` tag on `main` awaits release PR merge. The shadow proxy (2.x), NestJS API server (3.x), Next.js console (4.1), and benchmark demo harness (4.2) have not been built yet.
 
 ---
 
@@ -37,8 +38,8 @@ DriftGuard is designed to solve these problems together through **non-blocking b
 
 1. **Correlated Ingestion Contract, Schema & Fail-Closed Redactor (`Phase 1.1` — Implemented; HTTP Server `Phase 3.1` — Planned)**:
    PostgreSQL 13+ migration (`schema_migrations`, `migrations`, `cutover_policies`, `traffic_traces`, `db_mutation_events`, `gate_evaluations`), Draft 2020-12 JSON Schema, zero-dependency fail-closed PII/secret redactor, strict validator, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation`.
-2. **Deterministic Semantic Diff & Replay Engine (`Phase 1.2` — Planned)**:
-   Strips configured volatile paths (such as timestamps), compares floats within an `epsilon` tolerance, generates bounded diff summaries, and handles edge cases (`NaN`/rounding, nulls, reordered keys, status mismatches) alongside a reproducible CLI fixture runner.
+2. **Deterministic Semantic Diff & Replay Engine (`Phase 1.2` — Implemented)**:
+   Strips allowlisted volatile paths (with anti-suppression protection for status, error, financial, and audit keys), compares floats within absolute/relative `epsilon` tolerances, enforces context-aware redaction *after* exact comparison, bounds summaries to PostgreSQL's `16,384`-byte `jsonb::text` limit, handles unordered arrays via Kuhn bipartite matching (`<= 100`), and ships the reproducible `driftguard-replay` CLI runner.
 3. **Non-Blocking Shadow Proxy & Side-Effect Guard (`Phase 2.1` & `Phase 2.2` — Planned)**:
    Serves baseline traffic synchronously while mirroring shadow/canary traffic asynchronously with bounded queues, drop policies, and hard candidate timeouts. Non-idempotent writes (`POST`, `PUT`, `PATCH`, `DELETE`) default to isolated/gated/dry-run handling unless explicitly approved for live canary execution.
 4. **Row Fingerprint Correlation for Database Writes (`Phase 2.2` — Planned)**:
@@ -105,6 +106,8 @@ fixtures/
   ingestion/
     valid-batch.json              # Canonical redacted POST /v1/ingest/correlation fixture
     unredacted-sample.json        # Synthetic fake secret/PII fixture for redactor tests
+  replay/
+    core-cases.json               # 18 deterministic semantic diff regression cases
 packages/
   contracts/                # @driftguard/contracts (zero runtime dependencies)
     package.json
@@ -122,15 +125,30 @@ packages/
       redactor.test.mjs
       schema-migration.test.mjs
       validator-auth.test.mjs
+  diff/                     # @driftguard/diff (depends only on @driftguard/contracts)
+    package.json
+    tsconfig.json
+    src/
+      index.ts              # Public exports
+      types.ts              # DiffConfig, BoundedDiffSummary, replay & error contracts
+      paths.ts              # Linear-time volatile-path parser & anti-suppression guard
+      diff.ts               # Deterministic semantic diff engine & Kuhn array matcher
+      replay.ts             # Safe fixture loader, runner, formatter & atomic writer
+      cli.ts                # driftguard-replay CLI entrypoint (exit codes 0/1/2)
+    test/
+      diff.test.mjs
+      paths.test.mjs
+      replay-cli.test.mjs
 docs/
   roadmap.md                # 4 phases / 8 sub-phases, expected outcomes & execution plan
-  architecture.md           # High-level architecture, storage & redaction boundaries
-  api-contracts.md          # Complete POST /v1/ingest/correlation contract & error envelopes
+  architecture.md           # High-level architecture, storage, redaction & diff boundaries
+  api-contracts.md          # Complete ingestion, diffSummary & replay CLI contracts
   git-workflow.md           # Branching, Conventional Commits, PR gates & SemVer tags
   adr/
     0000-template.md        # Mandatory ADR template
     0001-git-workflow-and-versioning.md
     0002-data-schema-ingestion-and-redaction-contracts.md
+    0003-semantic-diff-and-replay-engine.md
   runbooks/
     rollback-and-drift.md   # Operator SOP for HOLD / ROLLBACK & DB drift incidents
 ```
@@ -141,7 +159,8 @@ docs/
 
 | Layer | Technology | Current Status |
 | :--- | :--- | :--- |
-| **Contracts, Redactor & Validator** | TypeScript (`@driftguard/contracts`, zero runtime deps) | Implemented (`Phase 1.1`) |
+| **Contracts, Redactor & Validator** | TypeScript (`@driftguard/contracts`, zero runtime deps) | Implemented (`Phase 1.1`, hardened in `1.2`) |
+| **Semantic Diff & Replay CLI** | TypeScript (`@driftguard/diff`, `driftguard-replay`) | Implemented (`Phase 1.2`) |
 | **Database Schema** | PostgreSQL 13+ (`db/migrations/0001_initial_schema.sql`) | Implemented (`Phase 1.1`); live server verification pending Phases 2–3 |
 | **Frontend / Operator UI** | Next.js (App Router), Tailwind CSS | Planned (`Phase 4.1`) |
 | **Control Plane API & Gate Worker** | NestJS, TypeScript | Planned (`Phase 3.1` – `3.2`) |
@@ -158,10 +177,15 @@ cd DriftGuard
 # 2. Install workspace dev/test dependencies
 npm install
 
-# 3. Typecheck, build, and run contract + embedded PostgreSQL WASM tests
-npm run typecheck
+# 3. Build (@driftguard/contracts then @driftguard/diff — run before typecheck on fresh checkouts)
 npm run build
+
+# 4. Typecheck and run contract, diff, replay, and embedded PostgreSQL WASM tests
+npm run typecheck
 npm test
+
+# 5. Run the deterministic replay fixture CLI
+npx driftguard-replay --fixtures fixtures/replay/core-cases.json --format text
 ```
 
 To apply the SQL schema and sample seed to a live PostgreSQL 13+ instance, see [`db/README.md`](db/README.md).
@@ -173,26 +197,29 @@ To apply the SQL schema and sample seed to a live PostgreSQL 13+ instance, see [
 
 ## 🧪 Testing & Verification
 
-Reproducible commands and verified outputs for **Sub-Phase 1.1** (verified on Node `v24.4.1`, embedded PostgreSQL WASM via `@electric-sql/pglite`):
+Reproducible commands and verified outputs for **Phase 1 (Sub-Phases 1.1 + 1.2)** (verified on Node `v24.4.1`, Windows PowerShell, embedded PostgreSQL WASM via `@electric-sql/pglite`):
 
 | Command | Result | Verified Output Summary |
 | :--- | :--- | :--- |
-| `npm install` | Pass | `0 vulnerabilities` |
+| `npm install` | Pass | `0 vulnerabilities` (workspace links `@driftguard/contracts` and `@driftguard/diff`) |
+| `npm run build` | Pass | Exit `0` (must run before `npm run typecheck` on fresh checkouts) |
 | `npm run typecheck` | Pass | Exit `0` |
-| `npm run build` | Pass | Exit `0` |
-| `npm test` | Pass | Exit `0` — `tests 41 \| suites 11 \| pass 41 \| fail 0 \| cancelled 0 \| skipped 0 \| todo 0 \| duration_ms 1345.1852` |
+| `npm test` | Pass | Exit `0` — `@driftguard/contracts`: `tests 43 \| suites 11 \| pass 43 \| fail 0 \| skipped 0 \| duration_ms 1819.1818`; `@driftguard/diff`: `tests 42 \| suites 7 \| pass 41 \| fail 0 \| skipped 1 \| duration_ms 3066.886` |
+| `npx driftguard-replay --help` | Pass | Exit `0` (prints usage and exit-code reference) |
+| `npx driftguard-replay --fixtures fixtures/replay/core-cases.json --format text` | Pass | Exit `0` — `Summary: 18/18 passed, 0 failed` |
 
 Notable measured test assertions within `npm test`:
-- **ReDoS bounded-time scan:** `14.6249ms` across 11 adversarial 10–20 KiB inputs (`< 500ms` budget).
-- **Dense batch validation:** `20.3652ms` for a valid batch containing 11,000 mutation objects.
+- **ReDoS bounded-time scan:** `14.6056ms` across adversarial 10–20 KiB inputs (`< 500ms` budget).
+- **Dense batch validation:** `26.0273ms` for a valid batch containing >10,000 mutation objects.
+- **Byte-identical JSON replay:** `replay-cli.test.mjs` asserts repeated `--format json` runs on `fixtures/replay/core-cases.json` produce byte-identical output.
+- **Windows symlink skip:** `rejects symlinks on both --fixtures and --out when OS permits creating symlinks` skipped on Windows due to `EPERM` symlink-creation privilege restriction (test runs actively where OS permits symlinks).
 
-> **Verification caveats (Phase 1.1):**
+> **Verification caveats (Phase 1):**
 > - Live networked PostgreSQL server and role-grant (`driftguard_migrator`, `driftguard_writer`, `driftguard_reader`) execution has **not** been run yet (Docker daemon stopped and `psql` not installed locally); schema constraints, composite FKs, seeds, triggers (`UPDATE`/`DELETE`/`TRUNCATE`), and teardown were verified against embedded PostgreSQL WASM (`@electric-sql/pglite`). Live server testing remains required in Phases 2–3.
 > - ESLint and Prettier are not configured yet.
 
 Planned verification gates for upcoming sub-phases per [`docs/roadmap.md`](docs/roadmap.md):
 
-- **Phase 1.2:** Deterministic semantic diff edge-case/property tests and CLI replay fixture runner exit-code checks.
 - **Phase 2.1:** Load, candidate-stall, timeout isolation, and bounded-queue OOM protection tests proving baseline p99 stays protected.
 - **Phase 2.2:** Duplicate-write prevention and mutation-lag correlation integration tests.
 - **Phase 3.1:** Duplicate batch, out-of-order DB event, partial failure, and concurrency/idempotency tests.
@@ -212,9 +239,9 @@ Every feature, schema change, proxy rule, dependency, policy change, or architec
 | :--- | :--- | :--- | :--- |
 | **[ADR-0001](docs/adr/0001-git-workflow-and-versioning.md)** | Git Branching, PR Governance & SemVer Policy | Accepted | Protected `main` + `develop` + `phase/<number>-<slug>` + `feat/<phase.sub>-<slug>` branches, Conventional Commits, mandatory PR checklists, squash-and-merge features, and annotated SemVer tags. |
 | **[ADR-0002](docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md)** | Data Schema, Ingestion Contract & Fail-Closed Redaction | Accepted | PostgreSQL 13+, single-tenant `migration_id` composite FK isolation, out-of-order `trace_id` `MATCH SIMPLE` correlation, capped preview JSONB (`jsonb::text` byte parity) with targeted B-tree/partial indexes, zero-dependency fail-closed redactor, exact-only `"tokens"` key match, dev-only `@electric-sql/pglite`, and `(migration_id, trace_key)` keys. |
+| **[ADR-0003](docs/adr/0003-semantic-diff-and-replay-engine.md)** | Deterministic Semantic Diff Engine & Replay CLI | Accepted | Normalized semantic diffing, exact-value-first diff before context-aware redaction, linear-time volatile-path parser with 14-key `PROTECTED_DIFF_KEYS` guard, Kuhn bipartite matching (`<= 100`), separate ancestor `WeakSet`s + `maxNodes` + single-sided safety scans, and shared `@driftguard/contracts` helper exports/hardening. |
 
 Planned ADRs recorded in [`docs/roadmap.md`](docs/roadmap.md) include:
-- Exact JSON diff vs. AST/structural diff vs. normalized semantic diff (`Phase 1.2`)
 - Custom proxy vs. Envoy/NGINX sidecar vs. gateway-only routing (`Phase 2.1`)
 - Dual-write shadowing vs. CDC-based verification vs. read-only/mocked mutation guards (`Phase 2.2`)
 - HTTP batch ingestion vs. queue/stream and retention/archival strategy (`Phase 3.1`)
@@ -262,7 +289,7 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 
 ## ⚠️ Current Limitations & Transparency
 
-1. **Contracts-Only Stage:** Sub-Phase 1.1 implements the PostgreSQL schema, JSON Schema, redactor, validator, HMAC helpers, fixtures, and contract tests. No proxy runtime, NestJS API server, or Next.js UI is deployed or runnable yet.
+1. **Contracts & Diff Engine Stage:** Phase 1 implements the PostgreSQL schema, JSON Schema, redactor, validator, HMAC helpers, semantic diff engine, `driftguard-replay` CLI, fixtures, and unit/contract tests. No proxy runtime, NestJS API server, or Next.js UI is deployed or runnable yet.
 2. **Control-Plane Endpoints Pending:** `GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, and `GET /v1/migrations/:id/traces` (referenced in [`docs/runbooks/rollback-and-drift.md`](docs/runbooks/rollback-and-drift.md)), as well as HTTP rate limiting (`429`), Bearer verification middleware, and decompression-bomb limits, are scheduled for Phases 3.1 / 3.2.
 3. **Embedded PG Verification Only (So Far):** SQL tests currently run against `@electric-sql/pglite` WASM; live networked PostgreSQL server and role-grant testing remain pending Phases 2–3.
 4. **Linting / Formatting:** ESLint and Prettier are not configured yet.
@@ -277,9 +304,9 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 Tracked in detail in [`docs/roadmap.md`](docs/roadmap.md) and [`CHANGELOG.md`](CHANGELOG.md):
 
 - [x] **Pre-Phase Foundation** — Engineering standards, ADR template, `docs/git-workflow.md` ([ADR-0001](docs/adr/0001-git-workflow-and-versioning.md)), `.gitignore`, `.github/pull_request_template.md`, `CHANGELOG.md`.
-- [ ] **`v0.1.0` — Phase 1: Contracts, Schema & Replay Harness**
+- [ ] **`v0.1.0` — Phase 1: Contracts, Schema & Replay Harness** *(Sub-Phases 1.1 + 1.2 implemented; `v0.1.0` tag awaits merge to `main`)*
   - [x] Sub-Phase 1.1: Data, Ingestion & Redaction Contracts ([ADR-0002](docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md))
-  - [ ] Sub-Phase 1.2: Semantic Diff & Deterministic Replay Engine
+  - [x] Sub-Phase 1.2: Semantic Diff & Deterministic Replay Engine ([ADR-0003](docs/adr/0003-semantic-diff-and-replay-engine.md))
 - [ ] **`v0.2.0` — Phase 2: Shadow Proxy & Side-Effect Guard (Data Plane)**
   - [ ] Sub-Phase 2.1: Non-Blocking Tee & Timeout Isolation
   - [ ] Sub-Phase 2.2: Write-Path Isolation & Row Fingerprint Emitter

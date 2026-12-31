@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Sub-Phase 1.2 — Semantic Diff & Deterministic Replay Engine:**
+  - `@driftguard/diff` workspace package ([`packages/diff/`](./packages/diff/)) implementing deterministic semantic JSON diffing (`diffJsonValues`, `compareResponses`, `normalizeDiffConfig`), UTF-16 code-unit key sorting, overflow-safe `epsilon` / `relativeEpsilon` tolerances, explicit `nanPolicy`, `treatMissingAsNull`, non-finite preview tags (`[NON_FINITE:NaN]`, `[NON_FINITE:Infinity]`, `[NON_FINITE:-Infinity]`), `dbMutations` drift override, and bounded PostgreSQL `jsonb::text` diff summaries (`<= 16,384` bytes).
+  - Hand-written linear-time volatile-path parser (`paths.ts`) with `[0..199]` array index support, `[*]`, `*`, prototype-pollution rejection, and parse-time + runtime anti-suppression guard over normalized `PROTECTED_DIFF_KEYS`.
+  - Direct-index fast pass + Kuhn augmenting-path bipartite matching for `ignoreArrayOrder: true` capped at `maxUnorderedArrayLength <= 100`, plus separate baseline/candidate ancestor `WeakSet`s, shared `maxNodes` budget (`50,000`), and iterative single-sided subtree safety scans.
+  - `driftguard-replay` CLI ([`packages/diff/src/cli.ts`](./packages/diff/src/cli.ts)) with `--fixtures`, `--format text|json`, `--out` (atomic `O_CREAT|O_EXCL` mode `0o600` + `renameSync`), `--help`, exit codes `0`/`1`/`2`, `5 MiB` / `1,000` case / `64` depth / `100,000` node safety caps, fatal UTF-8 decoding, and scrubbed error output.
+  - Core regression fixture suite [`fixtures/replay/core-cases.json`](./fixtures/replay/core-cases.json) (18 cases) and 41 passing automated diff, volatile-path, property-style, and CLI tests across 7 suites (1 skipped on Windows due to `EPERM` symlink-creation privilege restriction).
+  - ADR documenting semantic diff, redaction timing, volatile-path parsing, Kuhn matching, cycle/DAG safety, protected keys, and contract refinements in [`docs/adr/0003-semantic-diff-and-replay-engine.md`](./docs/adr/0003-semantic-diff-and-replay-engine.md).
 - **Sub-Phase 1.1 — Data, Ingestion & Redaction Contracts:**
   - PostgreSQL 13+ initial schema migration [`db/migrations/0001_initial_schema.sql`](./db/migrations/0001_initial_schema.sql) defining `schema_migrations`, `migrations`, `cutover_policies`, `traffic_traces`, `db_mutation_events`, and append-only `gate_evaluations` (`UPDATE`/`DELETE`/`TRUNCATE` triggers), composite `(migration_id, ...)` foreign-key isolation, out-of-order nullable `trace_id` correlation, capped preview JSONB columns, targeted B-tree/partial indexes, and reference least-privilege role grants.
   - Disposable/development rollback script [`db/migrations/0001_initial_schema.down.sql`](./db/migrations/0001_initial_schema.down.sql), idempotent redacted seed [`db/seeds/001_sample_migration.sql`](./db/seeds/001_sample_migration.sql), and migration guide [`db/README.md`](./db/README.md).
@@ -22,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ADR recording Git workflow, branching model, PR gates, and SemVer policy in [`docs/adr/0001-git-workflow-and-versioning.md`](./docs/adr/0001-git-workflow-and-versioning.md).
 
 ### Changed
+- Exported `isSensitiveJsonKey` and `CONTROL_CHAR_GLOBAL_PATTERN` (`[\x00-\x1F\x7F-\x9F]+`, replaced with `" "` instead of `""` so control-char-split secrets cannot reassemble) from `@driftguard/contracts`, and tightened `AUTH_SCHEME_PATTERN` with `(?<![A-Za-z0-9])` to scrub underscore-prefixed `_Bearer` / `_Basic` schemes.
+- Made root `package.json` `build` and `typecheck` scripts run explicitly in dependency order (`@driftguard/contracts` before `@driftguard/diff`).
+- Updated [`docs/api-contracts.md`](./docs/api-contracts.md), [`docs/architecture.md`](./docs/architecture.md), [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md), and [`README.md`](./README.md) with `diffSummary`, `DiffConfig`, volatile-path syntax, `driftguard-replay` CLI contracts, Phase 1.2 verification results, ADR-0003, and checked-off Sub-Phase 1.2.
 - Expanded [`docs/api-contracts.md`](./docs/api-contracts.md) with complete `POST /v1/ingest/correlation` auth, payload limits, safety invariants, redaction markers, safe error envelopes, and closed JSON request example matching `fixtures/ingestion/valid-batch.json`.
 - Updated [`docs/architecture.md`](./docs/architecture.md) with closed ASCII diagram code fence, Data Storage & Scoping Boundary, and Redaction & Contract Boundary sections.
 - Updated [`README.md`](./README.md) with Sub-Phase 1.1 status, workspace layout, reproducible verification results, ADR-0002 index entry, and checked-off Sub-Phase 1.1 roadmap milestone.

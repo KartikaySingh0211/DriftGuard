@@ -532,4 +532,38 @@ describe("Phase 1.1 fix regression tests (redactor)", () => {
     assert.equal(hdrRes.truncated, true);
     assert.equal(hdrRes.value._redacted, REDACTION_MARKERS.OVERSIZED);
   });
+
+  it("scrubs underscore-prefixed auth schemes (_Bearer, foo_Bearer, _Basic) while preserving benign words", () => {
+    const cases = [
+      { input: "_Bearer SYNTH_TOK_ALPHA_1234", forbidden: "SYNTH_TOK_ALPHA_1234" },
+      { input: "foo_Bearer SYNTH_TOK_BRAVO_5678", forbidden: "SYNTH_TOK_BRAVO_5678" },
+      { input: "_Basic c3ludGhldGljOnBhc3M=", forbidden: "c3ludGhldGljOnBhc3M=" },
+      { input: "bar_Basic c3ludGg6c2VjcmV0", forbidden: "c3ludGg6c2VjcmV0" },
+    ];
+    for (const tc of cases) {
+      const res = redactStringValue(tc.input);
+      assert.equal(res.redactionApplied, true);
+      assert.equal(
+        res.value.includes(tc.forbidden),
+        false,
+        `Auth token leaked for ${tc.input}: ${res.value}`,
+      );
+      assert.equal(res.value.includes(REDACTION_MARKERS.AUTH), true);
+      assert.equal(res.categoryCounts.auth_header, 1);
+    }
+
+    const benign = redactStringValue("notbearer value without scheme and basicinfo");
+    assert.equal(benign.value, "notbearer value without scheme and basicinfo");
+    assert.equal(benign.redactedFieldCount, 0);
+  });
+
+  it("sanitizeRoutePattern replaces C0/C1 control chars (\\u009b, \\x00) with space instead of empty string", () => {
+    const res1 = sanitizeRoutePattern("/v1/orders\x00/items");
+    assert.equal(res1, "/v1/orders /items");
+    assert.equal(res1.includes("\x00"), false);
+
+    const res2 = sanitizeRoutePattern("/v1/orders\u009b[31m/items");
+    assert.equal(res2, "/v1/orders [31m/items");
+    assert.equal(res2.includes("\u009b"), false);
+  });
 });

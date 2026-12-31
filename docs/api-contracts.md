@@ -117,6 +117,10 @@ Implemented in [`packages/contracts/src/redactor.ts`](../packages/contracts/src/
 
 - **Header sanitization (`sanitizeHeaders`):** Allowlist-first (`ALLOWED_HEADER_NAMES`) with case-insensitive denylist override (`DENIED_HEADER_NAMES` and `DENIED_HEADER_SUBSTRINGS` including `auth`, `cookie`, `secret`, `token`, `signature`, `password`, `passwd`, `apikey`, `api-key`, `credential`, `private-key`, `session`). Values of surviving headers are passed through string secret/PII scrubbing, and the serialized map is capped at `4,096` bytes.
 - **Route sanitization (`sanitizeRoutePattern`):** Strips `?query`, `#fragment`, and control characters, runs secret/PII scrubbing, and caps length to `256` characters.
+- **Phase 1.2 `@driftguard/contracts` refinements:**
+  - `isSensitiveJsonKey` is exported for reuse by `@driftguard/diff` (`"auth"` stays exact-match only in `DENIED_JSON_KEYS` to avoid falsely collapsing compound keys like `author` / `authorId`, while `authorization` matches both exact and word-level sets).
+  - `CONTROL_CHAR_GLOBAL_PATTERN` (`/[\x00-\x1F\x7F-\x9F]+/g`, covering both C0 and C1 control ranges) is exported and replaced with `" "` (never `""`) so control-char-split secrets cannot reassemble across stripped delimiters.
+  - `AUTH_SCHEME_PATTERN` uses a negative lookbehind `(?<![A-Za-z0-9])` so underscore-prefixed schemes such as `_Bearer` and `_Basic` are scrubbed while benign alphanumeric words are preserved.
 - **`"tokens"` key-matching trade-off:** Exact normalized `"tokens"` is in `DENIED_JSON_KEYS` and redacted immediately. It is intentionally omitted from `DENIED_JSON_KEY_WORDS` so benign plural telemetry fields (e.g., `promptTokens`, `totalTokens`) survive and wrapper objects (e.g., `nestedTokens`) are deep-walked so every child key and secret value pattern is still scrubbed. See [ADR-0002](adr/0002-data-schema-ingestion-and-redaction-contracts.md).
 
 ---
@@ -240,6 +244,88 @@ Verbatim copy of [`fixtures/ingestion/valid-batch.json`](../fixtures/ingestion/v
   ]
 }
 ```
+
+---
+
+## Semantic Diff Summary (`diffSummary`) & Replay CLI
+
+Implemented in [`@driftguard/diff`](../packages/diff/src/index.ts) (see [ADR-0003](adr/0003-semantic-diff-and-replay-engine.md)).
+
+### `BoundedDiffSummary` Shape
+
+`diffSummary` is bounded to `<= 16,384` UTF-8 bytes as estimated for PostgreSQL `jsonb::text` (`estimatePgJsonbByteLength`) and passes `validateIngestionBatch`. When trimming is needed, trailing `strippedPaths` are dropped first (`strippedTruncated = true`), then trailing `entries` (`omittedCount` incremented, `truncated = true`), preserving exact counts.
+
+| Field | Type | Meaning |
+| :--- | :--- | :--- |
+| `statusMatch` | `boolean \| null` | `true`/`false` for HTTP status comparison (`null` for `diffJsonValues` or missing sides). |
+| `dbDriftDetected` | `boolean` | `true` if any `dbMutations` entry has `driftAgainstBaseline: true` (forces `driftDetected: true` even on HTTP match). |
+| `entries` | `DiffEntry[]` | Bounded array of `{ path, kind, baseline?, candidate?, message? }`. |
+| `totalDiffCount` | `number` | Exact total diffs detected before entry trimming. |
+| `omittedCount` | `number` | Count of entries omitted due to `maxEntries` or `maxSummaryBytes`. |
+| `strippedPaths` | `string[]` | Deduplicated volatile paths stripped (capped at `64` entries). |
+| `strippedCount` | `number` | Total volatile-path strip occurrences. |
+| `strippedTruncated` | `boolean` | `true` when `strippedPaths` was capped or trimmed to fit `maxSummaryBytes`. |
+| `truncated` | `boolean` | `true` when one or more diff entries were omitted. |
+| `errorCode` | `DiffErrorCode?` | Present when comparison fails closed (`INVALID_CONFIG`, `INVALID_VOLATILE_PATH`, `SUPPRESSED_PROTECTED_PATH`, `INVALID_FIXTURE`, `FIXTURE_IO_ERROR`, `PROTOTYPE_POLLUTION`, `LIMIT_EXCEEDED`, `CYCLE_DETECTED`, `INTERNAL_ERROR`). |
+| `redactionApplied` | `true` | Always `true`; defense-in-depth `redactJsonValue` pass runs before returning. |
+| `redactionVersion` | `string` | Matches `REDACTION_VERSION` (`"1.0.0"`). |
+
+- **`extra_key` vs `missing_key` convention:**
+  - `extra_key` — key is present on **baseline only** (including baseline `null` vs candidate missing when `treatMissingAsNull: false`).
+  - `missing_key` — key is present on **candidate only** (including baseline missing vs candidate `null` when `treatMissingAsNull: false`).
+- **Non-finite number previews:** `NaN`, `Infinity`, and `-Infinity` are compared strictly (`nanPolicy` controls `NaN === NaN`) and formatted in previews as tagged strings `"[NON_FINITE:NaN]"`, `"[NON_FINITE:Infinity]"`, and `"[NON_FINITE:-Infinity]"`.
+- **Sensitive-subtree redaction:** Exact values are compared first; inside any sensitive key subtree (`isSensitiveJsonKey`), both `baseline` and `candidate` previews in `DiffEntry` are replaced strictly with `"[REDACTED]"` (zero raw value, delta, length, hash, prefix, or suffix leaked).
+
+### `DiffConfig` Safe Defaults & Bounds
+
+Invalid configs (unknown keys, out-of-range values, prototype-pollution keys, invalid volatile paths, or protected-key suppression) throw `DiffConfigError`.
+
+| Option | Default | Allowed Range / Values |
+| :--- | :--- | :--- |
+| `epsilon` | `0` | Finite number `>= 0` (absolute tolerance) |
+| `relativeEpsilon` | `0` | Finite number `>= 0` (relative tolerance) |
+| `nanPolicy` | `"mismatch"` | `"mismatch"` \| `"match"` |
+| `treatMissingAsNull` | `false` | `boolean` |
+| `ignoreArrayOrder` | `false` | `boolean` (direct-index fast pass + Kuhn bipartite matching) |
+| `volatilePaths` | `[]` | Array of up to `64` validated path strings |
+| `maxDepth` | `16` | Integer `1..16` (`MAX_REDACTION_DEPTH`) |
+| `maxNodes` | `50,000` | Integer `1..50,000` (`DEFAULT_MAX_NODES`) |
+| `maxKeysPerObject` | `100` | Integer `1..100` (`MAX_KEYS_PER_OBJECT`) |
+| `maxArrayLength` | `200` | Integer `1..200` (`MAX_ELEMENTS_PER_ARRAY`) |
+| `maxUnorderedArrayLength` | `100` | Integer `1..100` (`DEFAULT_MAX_UNORDERED_ARRAY_LENGTH`) |
+| `maxEntries` | `50` | Integer `1..500` (`MAX_ALLOWED_ENTRIES`) |
+| `maxValuePreviewChars` | `128` | Integer `1..1,024` (`MAX_ALLOWED_VALUE_PREVIEW_CHARS`) |
+| `maxSummaryBytes` | `16,384` | Integer `256..16,384` (`MIN_SUMMARY_BYTES`..`MAX_DIFF_SUMMARY_BYTES`) |
+
+### Volatile-Path Syntax & Anti-Suppression
+
+Hand-written linear-time allowlist parser (zero user-input `RegExp`, zero recursive descent `$..`):
+
+- Optional `$.` root prefix (or `$[` for root arrays).
+- Property segments: `[A-Za-z0-9_-]{1,128}`.
+- Wildcards: `*` (single property or array index segment) and `[*]` (any array index).
+- Canonical non-negative array indices: `[0]` through `[199]` (`0..MAX_ELEMENTS_PER_ARRAY - 1`), no leading zeros.
+- Bounds: max `64` patterns, `256` chars/pattern, `16` segments, `128` chars/segment; rejects whitespace padding, control chars, and prototype-pollution segments.
+- **Anti-suppression guard:** Rejects root (`$`), all-wildcard patterns, and explicit protected keys at parse time, and refuses to strip protected keys at runtime even under `*`. Normalized protected keys (case-insensitive, `-`/`_` stripped): `status`, `statusCode`, `httpStatus`, `error`, `errors`, `errorCode`, `total`, `amount`, `balance`, `currency`, `driftDetected`, `parityStatus`, `rowFingerprint`, `redactionApplied`.
+
+### `driftguard-replay` CLI
+
+Binary declared in [`packages/diff/package.json`](../packages/diff/package.json):
+
+```text
+Usage: driftguard-replay --fixtures <path> [--format <text|json>] [--out <path>]
+       driftguard-replay --help
+```
+
+| Flag | Rule |
+| :--- | :--- |
+| `--fixtures <path>` | Required path to replay fixture JSON file (unless running `--help` alone). |
+| `--format <text\|json>` | Output format (default: `text`). |
+| `--out <path>` | Optional output path written atomically via exclusive temp file (`O_CREAT\|O_EXCL`, mode `0o600`) + `renameSync`; refuses to alias `--fixtures`, symlinks, directories, or special files. |
+| `--help` | Print usage and exit `0` (cannot be combined with other flags). |
+
+- **Exit codes:** `0` (all fixture cases passed or `--help`), `1` (one or more fixture cases failed), `2` (usage, config, policy, schema, I/O, prototype-pollution, or internal error).
+- **Fixture safety caps:** `5 MiB` file size (`5,242,880` bytes), `1,000` cases per fixture set (`MAX_FIXTURE_CASES`), JSON depth `64` (`MAX_FIXTURE_JSON_DEPTH`), JSON nodes `100,000` (`MAX_FIXTURE_JSON_NODES`), fatal UTF-8 decoding, `additionalProperties: false`, unique case IDs (`^[A-Za-z0-9._:-]{1,128}$`), and scrubbed error output with zero raw body/secret leakage.
 
 ---
 

@@ -10,8 +10,8 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/diff",
+    "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/diff",
     "test": "npm run test --workspaces --if-present"
   }
 }

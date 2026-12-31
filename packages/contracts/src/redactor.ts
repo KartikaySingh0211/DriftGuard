@@ -43,7 +43,7 @@ import type {
 // ---------------------------------------------------------------------------
 // Strictly linear-time secret & PII patterns (no nested quantifiers)
 // ---------------------------------------------------------------------------
-const AUTH_SCHEME_PATTERN = /\b(?:Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{4,}/gi;
+const AUTH_SCHEME_PATTERN = /(?<![A-Za-z0-9])(?:Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{4,}/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const AWS_KEY_PATTERN = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
 const GITHUB_TOKEN_PATTERN =
@@ -66,7 +66,7 @@ const PHONE_E164_COMPACT_PATTERN =
 const PHONE_FORMATTED_PATTERN =
   /(?<![A-Za-z0-9._:/-])(?:\+[1-9]\d{0,2}[ .-])?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![A-Za-z0-9._:/-])/g;
 
-const CONTROL_CHAR_GLOBAL_PATTERN = /[\x00-\x1F\x7F]+/g;
+export const CONTROL_CHAR_GLOBAL_PATTERN = /[\x00-\x1F\x7F-\x9F]+/g;
 const PEM_DASH_DELIMITER = "-----";
 const PEM_BEGIN_PREFIX = "-----BEGIN ";
 const PEM_PRIVATE_KEY_SUFFIX = "PRIVATE KEY-----";
@@ -125,7 +125,7 @@ function tokenizeKeyWords(rawKey: string): string[] {
   return spaced.split(" ");
 }
 
-function isSensitiveJsonKey(rawKey: string): boolean {
+export function isSensitiveJsonKey(rawKey: string): boolean {
   const normalized = normalizeKey(rawKey);
   if (normalized.length === 0) {
     return false;
@@ -664,7 +664,7 @@ export function sanitizeRoutePattern(rawRoute: unknown): string {
       cleaned = cleaned.slice(0, hashIdx);
     }
 
-    cleaned = cleaned.replace(CONTROL_CHAR_GLOBAL_PATTERN, "").trim();
+    cleaned = cleaned.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").trim();
     if (cleaned.length === 0) {
       return "/";
     }
@@ -672,7 +672,7 @@ export function sanitizeRoutePattern(rawRoute: unknown): string {
     const counts = createEmptyCategoryCounts();
     cleaned = redactStringInternal(cleaned, counts).value;
     // Defense-in-depth: guarantee no forbidden characters survive scrubbing.
-    cleaned = cleaned.replace(/[?#]/g, "").replace(CONTROL_CHAR_GLOBAL_PATTERN, "").trim();
+    cleaned = cleaned.replace(/[?#]/g, "").replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").trim();
 
     if (cleaned.length === 0) {
       return "/";

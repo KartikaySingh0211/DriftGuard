@@ -5,8 +5,10 @@
 export * from "./constants.js";
 export * from "./types.js";
 export {
+  CONTROL_CHAR_GLOBAL_PATTERN,
   estimatePgJsonbByteLength,
   isDeniedHeaderName,
+  isSensitiveJsonKey,
   redactJsonValue,
   redactStringValue,
   sanitizeHeaders,
