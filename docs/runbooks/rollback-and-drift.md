@@ -19,6 +19,6 @@ Standard operating procedure when DriftGuard triggers a `HOLD` or `ROLLBACK` gat
 4. **Check DB mutation events:** Compare `row_fingerprint` values between `baseline` and `candidate` on the same `trace_key` to identify rounding, schema, or ordering bugs.
 
 ## Recovery & Re-Entry
-1. Fix the divergence in the candidate runtime and add the failing payload as a regression fixture in Phase 1.2's replay CLI.
+1. Fix the divergence in the candidate runtime and add the failing payload as a regression fixture executed via `npx driftguard-replay --fixtures fixtures/replay/core-cases.json` (or a dedicated fixture JSON file).
 2. Re-enable `shadow` mode at a controlled percentage.
 3. Require `N` consecutive `PASS` gate windows before re-entering canary rollout.

@@ -1,0 +1,376 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "driftguard-core-semantic-diff-cases",
+  "cases": [
+    {
+      "id": "exact-match",
+      "description": "Identical HTTP status and JSON body produce exact match with no drift.",
+      "baseline": {
+        "status": 200,
+        "body": {
+          "orderId": "ord-1001",
+          "paid": true,
+          "amountCents": 4500,
+          "items": ["sku-a", "sku-b"]
+        }
+      },
+      "candidate": {
+        "status": 200,
+        "body": {
+          "orderId": "ord-1001",
+          "paid": true,
+          "amountCents": 4500,
+          "items": ["sku-a", "sku-b"]
+        }
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0,
+        "expectTruncated": false
+      }
+    },
+    {
+      "id": "reordered-keys-match",
+      "description": "Object key insertion order does not affect semantic equality.",
+      "baseline": {
+        "status": 200,
+        "body": {
+          "alpha": 1,
+          "nested": { "first": "x", "second": "y" },
+          "zeta": true
+        }
+      },
+      "candidate": {
+        "status": 200,
+        "body": {
+          "zeta": true,
+          "nested": { "second": "y", "first": "x" },
+          "alpha": 1
+        }
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0
+      }
+    },
+    {
+      "id": "volatile-path-stripping",
+      "description": "Configured volatile fields (createdAt, items.*.updatedAt, items[*].id) are ignored and reported in strippedPaths.",
+      "baseline": {
+        "status": 200,
+        "body": {
+          "createdAt": "2026-01-01T00:00:00Z",
+          "items": [
+            { "id": "legacy-1", "updatedAt": "2026-01-01T00:00:01Z", "sku": "sku-a", "qty": 2 },
+            { "id": "legacy-2", "updatedAt": "2026-01-01T00:00:02Z", "sku": "sku-b", "qty": 1 }
+          ]
+        }
+      },
+      "candidate": {
+        "status": 200,
+        "body": {
+          "createdAt": "2026-01-02T12:34:56Z",
+          "items": [
+            { "id": "v2-991", "updatedAt": "2026-01-02T12:34:57Z", "sku": "sku-a", "qty": 2 },
+            { "id": "v2-992", "updatedAt": "2026-01-02T12:34:58Z", "sku": "sku-b", "qty": 1 }
+          ]
+        }
+      },
+      "config": {
+        "volatilePaths": ["createdAt", "items.*.updatedAt", "items[*].id"]
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0,
+        "expectedStrippedPaths": [
+          "$.createdAt",
+          "$.items[0].id",
+          "$.items[0].updatedAt",
+          "$.items[1].id",
+          "$.items[1].updatedAt"
+        ]
+      }
+    },
+    {
+      "id": "float-within-epsilon-ieee754",
+      "description": "IEEE-754 sum artifact (0.1 + 0.2 = 0.30000000000000004) matches 0.3 within epsilon 1e-9.",
+      "baseline": {
+        "status": 200,
+        "body": { "sum": 0.30000000000000004 }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "sum": 0.3 }
+      },
+      "config": {
+        "epsilon": 1e-9
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0
+      }
+    },
+    {
+      "id": "float-within-absolute-epsilon",
+      "description": "199.99 matches 200.0 when absolute epsilon is 0.02.",
+      "baseline": {
+        "status": 200,
+        "body": { "subtotal": 199.99 }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "subtotal": 200.0 }
+      },
+      "config": {
+        "epsilon": 0.02
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0
+      }
+    },
+    {
+      "id": "float-outside-epsilon",
+      "description": "199.99 mismatches 200.0 when absolute epsilon is 0.001.",
+      "baseline": {
+        "status": 200,
+        "body": { "subtotal": 199.99 }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "subtotal": 200.0 }
+      },
+      "config": {
+        "epsilon": 0.001
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["value_mismatch"]
+      }
+    },
+    {
+      "id": "negative-zero-equals-zero",
+      "description": "Signed zero (-0) normalizes to 0 and matches exactly.",
+      "baseline": {
+        "status": 200,
+        "body": { "delta": -0 }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "delta": 0 }
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0
+      }
+    },
+    {
+      "id": "null-vs-missing-key",
+      "description": "Explicit null mismatches an omitted key under default treatMissingAsNull=false.",
+      "baseline": {
+        "status": 200,
+        "body": { "note": null }
+      },
+      "candidate": {
+        "status": 200,
+        "body": {}
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["extra_key"]
+      }
+    },
+    {
+      "id": "null-vs-empty-string",
+      "description": "null must mismatch empty string due to type difference.",
+      "baseline": {
+        "status": 200,
+        "body": { "note": null }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "note": "" }
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["type_mismatch"]
+      }
+    },
+    {
+      "id": "null-vs-zero",
+      "description": "null must mismatch numeric zero due to type difference.",
+      "baseline": {
+        "status": 200,
+        "body": { "count": null }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "count": 0 }
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["type_mismatch"]
+      }
+    },
+    {
+      "id": "status-mismatch-identical-body",
+      "description": "HTTP status mismatch always yields mismatch and driftDetected even when body matches.",
+      "baseline": {
+        "status": 200,
+        "body": { "ok": true }
+      },
+      "candidate": {
+        "status": 201,
+        "body": { "ok": true }
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["status_mismatch"]
+      }
+    },
+    {
+      "id": "baseline-only",
+      "description": "Missing candidate side yields baseline_only and driftDetected=true.",
+      "baseline": {
+        "status": 200,
+        "body": { "ok": true }
+      },
+      "expect": {
+        "parityStatus": "baseline_only",
+        "driftDetected": true,
+        "expectedDiffKinds": ["missing_candidate"]
+      }
+    },
+    {
+      "id": "candidate-only",
+      "description": "Missing baseline side yields candidate_only and driftDetected=true.",
+      "candidate": {
+        "status": 200,
+        "body": { "ok": true }
+      },
+      "expect": {
+        "parityStatus": "candidate_only",
+        "driftDetected": true,
+        "expectedDiffKinds": ["missing_baseline"]
+      }
+    },
+    {
+      "id": "array-reorder-strict-mismatch",
+      "description": "Reordered arrays mismatch by default when ignoreArrayOrder is false.",
+      "baseline": {
+        "status": 200,
+        "body": { "tags": ["a", "b", "c"] }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "tags": ["c", "a", "b"] }
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["value_mismatch"]
+      }
+    },
+    {
+      "id": "array-reorder-opt-in-match",
+      "description": "Reordered arrays match when ignoreArrayOrder is explicitly enabled.",
+      "baseline": {
+        "status": 200,
+        "body": { "tags": ["a", "b", "c"] }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "tags": ["c", "a", "b"] }
+      },
+      "config": {
+        "ignoreArrayOrder": true
+      },
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": false,
+        "maxEntries": 0
+      }
+    },
+    {
+      "id": "multiset-mismatch-duplicate-counts",
+      "description": "Unordered comparison uses multiset semantics so [1,1,2] vs [1,2,2] mismatches.",
+      "baseline": {
+        "status": 200,
+        "body": { "values": [1, 1, 2] }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "values": [1, 2, 2] }
+      },
+      "config": {
+        "ignoreArrayOrder": true
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["array_element_mismatch"]
+      }
+    },
+    {
+      "id": "db-mutation-drift-overrides-http-match",
+      "description": "DB mutation drift forces driftDetected=true even when HTTP status and body match.",
+      "baseline": {
+        "status": 200,
+        "body": { "saved": true }
+      },
+      "candidate": {
+        "status": 200,
+        "body": { "saved": true }
+      },
+      "dbMutations": [
+        {
+          "runtimeSide": "candidate",
+          "tableName": "public.orders",
+          "operation": "UPDATE",
+          "driftAgainstBaseline": true
+        }
+      ],
+      "expect": {
+        "parityStatus": "match",
+        "driftDetected": true,
+        "expectedDiffKinds": ["db_drift"]
+      }
+    },
+    {
+      "id": "sensitive-key-diff-redaction",
+      "description": "Changing sensitive fields still reports mismatch while scrubbing both previews to [REDACTED].",
+      "baseline": {
+        "status": 200,
+        "body": {
+          "password": "synthetic-old-password-alpha",
+          "email": "alice.synthetic@example.invalid",
+          "label": "profile-v1"
+        }
+      },
+      "candidate": {
+        "status": 200,
+        "body": {
+          "password": "synthetic-new-password-bravo",
+          "email": "bob.synthetic@example.invalid",
+          "label": "profile-v1"
+        }
+      },
+      "expect": {
+        "parityStatus": "mismatch",
+        "driftDetected": true,
+        "expectedDiffKinds": ["value_mismatch"]
+      }
+    }
+  ]
+}
