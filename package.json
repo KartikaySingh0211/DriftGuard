@@ -4,14 +4,15 @@
   "private": true,
   "description": "Zero-downtime migration verification and cutover control plane.",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/emitter && npm run build --workspace=@driftguard/diff && npm run build --workspace=@driftguard/proxy",
-    "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/emitter && npm run typecheck --workspace=@driftguard/diff && npm run typecheck --workspace=@driftguard/proxy",
+    "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/emitter && npm run build --workspace=@driftguard/diff && npm run build --workspace=@driftguard/proxy && npm run build --workspace=@driftguard/control-plane",
+    "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/emitter && npm run typecheck --workspace=@driftguard/diff && npm run typecheck --workspace=@driftguard/proxy && npm run typecheck --workspace=@driftguard/control-plane",
     "test": "npm run test --workspaces --if-present",
     "benchmark:proxy": "npm run benchmark --workspace=@driftguard/proxy"
   }

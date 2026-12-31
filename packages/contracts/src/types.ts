@@ -211,13 +211,21 @@ export interface IngestionBatchRequest {
   traces: IngestionTracePayload[];
 }
 
+export interface IngestionBatchTraceError {
+  readonly index: number;
+  readonly traceKey?: string | undefined;
+  readonly errorCode: SafeErrorCode;
+}
+
 export interface IngestionBatchResponse {
-  acceptedTraces: number;
-  deduplicatedTraces: number;
-  acceptedMutations: number;
-  batchId: string;
-  migrationId: string;
-  requestId: string;
+  readonly migrationId: string;
+  readonly batchId: string;
+  readonly requestId: string;
+  readonly acceptedTraces: number;
+  readonly deduplicatedTraces: number;
+  readonly acceptedMutations: number;
+  readonly rejectedTraces: number;
+  readonly errors?: readonly IngestionBatchTraceError[] | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +240,8 @@ export type SafeErrorCode =
   | "PROTOTYPE_POLLUTION_REJECTED"
   | "UNAUTHORIZED"
   | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
 export interface SafeErrorEnvelope {

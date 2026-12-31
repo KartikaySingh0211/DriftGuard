@@ -15,7 +15,7 @@ Standard operating procedure when DriftGuard triggers a `HOLD` or `ROLLBACK` gat
 ## Immediate Actions
 1. **Verify traffic is safe:** Confirm `canary_percent` is `0%` in the Next.js console or via `GET /v1/migrations`. If auto-rollback is disabled, call `POST /v1/migrations/:id/rollback`.
 2. **Freeze policy promotion:** Do not advance phase/split until root cause is resolved and re-verified in shadow mode.
-3. **Inspect correlated traces:** Filter `GET /v1/migrations/:id/traces` by `parity_status=mismatch` or `drift_detected=true`.
+3. **Inspect correlated traces:** Filter `GET /v1/migrations/:id/traces` by `parityStatus=mismatch` or `driftDetected=true`.
 4. **Check DB mutation events:** Compare `row_fingerprint` values between `baseline` and `candidate` on the same `trace_key` to identify rounding, schema, or ordering bugs.
 
 ## Recovery & Re-Entry

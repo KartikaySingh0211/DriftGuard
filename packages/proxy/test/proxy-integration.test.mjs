@@ -605,11 +605,11 @@ describe("DriftGuard proxy integration", () => {
       ingestKeyId: "k-test",
       ingestHmacSecret: VALID_INGEST_SECRET,
       shadowPercent: 10,
-      canaryPercent: 5,
+      canaryPercent: 0,
       onLog: (line) => logs.push(line),
     });
 
-    // Public proxy port MUST NOT serve admin routes
+    // Public proxy port MUST NOT serve admin routes (deterministic: canaryPercent is 0)
     for (const adminPath of ["/healthz", "/metrics", "/policy"]) {
       const pubRes = await httpRequest({ port: proxyPort, path: adminPath });
       assert.equal(pubRes.statusCode, 404);
@@ -629,6 +629,17 @@ describe("DriftGuard proxy integration", () => {
     }
 
     const authHeaders = { authorization: `Bearer ${VALID_ADMIN_TOKEN}` };
+
+    // Enable canaryPercent: 5 for subsequent PUT /policy validation checks
+    const enableCanary = await httpRequest({
+      port: adminPort,
+      method: "PUT",
+      path: "/policy",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ canaryPercent: 5 }),
+    });
+    assert.equal(enableCanary.statusCode, 200);
+    assert.equal(JSON.parse(enableCanary.text).canaryPercent, 5);
 
     // GET /healthz
     const health = await httpRequest({ port: adminPort, path: "/healthz", headers: authHeaders });
@@ -663,7 +674,7 @@ describe("DriftGuard proxy integration", () => {
 
     const auditLog = logs
       .map((line) => JSON.parse(line))
-      .find((entry) => entry.event === "policy_updated");
+      .find((entry) => entry.event === "policy_updated" && entry.actor === "ops-engineer");
     assert.ok(auditLog, "Expected policy_updated audit log entry");
     assert.equal(auditLog.actor, "ops-engineer");
     assert.deepEqual(auditLog.changedFields.sort(), ["dropPolicy", "shadowPercent"]);

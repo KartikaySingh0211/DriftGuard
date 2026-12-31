@@ -492,6 +492,26 @@ describe("HMAC-SHA256 authentication & strict auth-mode precedence", () => {
     assert.equal(verifyBad.ok, false);
     assert.equal(verifyBad.httpStatus, 401);
 
+    // Arbitrary / typoed X-DriftGuard-* header + valid Bearer must select HMAC mode, NEVER Bearer.
+    for (const typoHeader of [
+      "X-DriftGuard-Sig",
+      "x-driftguard-sig",
+      "X-DRIFTGUARD-TYPO-HEADER",
+    ]) {
+      const typoHeaders = {
+        ...bearer,
+        [typoHeader]: "v1=" + "a".repeat(64),
+      };
+      const typoParsed = parseAuthMode(typoHeaders);
+      assert.equal(typoParsed.mode, "hmac", `Expected ${typoHeader} to force HMAC mode`);
+      assert.equal(typoParsed.complete, false);
+      assert.equal(typoParsed.reason, "INCOMPLETE_HMAC_HEADERS");
+
+      const typoVerify = verifyHmacHeaders(typoHeaders, RAW_BODY, lookup, { nowSeconds: NOW });
+      assert.equal(typoVerify.ok, false);
+      assert.equal(typoVerify.httpStatus, 401);
+    }
+
     // Duplicate/ambiguous HMAC header + Bearer.
     const ambiguous = {
       ...bearer,
