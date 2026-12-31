@@ -1,0 +1,42 @@
+{
+  "_comment": "SYNTHETIC FAKE TEST DATA ONLY — contains zero real credentials, tokens, or PII.",
+  "routePattern": "POST /v1/checkout?api_key=SYNTHETIC_FAKE_KEY&email=alice@example.com#section",
+  "headers": {
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "X-Request-Id": "req-synth-001",
+    "Traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+    "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlN5bnRoZXRpYyJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+    "Cookie": "session_id=fake-session-cookie-value",
+    "X-Api-Key": "synthetic-fake-api-key-value",
+    "X-DriftGuard-Signature": "v1=0000000000000000000000000000000000000000000000000000000000000000",
+    "X-Custom-Header": "dropped-because-not-allowlisted"
+  },
+  "body": {
+    "orderId": "ord_synth_1",
+    "total": 199.99,
+    "createdAt": "2026-12-31T13:59:58.412Z",
+    "author": "benign-field-must-survive",
+    "userPassword": "synthetic-not-a-real-password",
+    "customerEmail": "alice@example.com",
+    "contactPhone": "+1-555-010-9999",
+    "nationalSsn": "123-45-6789",
+    "cardInfo": "4111-1111-1111-1111",
+    "notes": "Contact alice@example.com or (555) 123-4567; db=postgres://fakeuser:fakepass@db.example.invalid:5432/app",
+    "nestedTokens": {
+      "bearerNote": "Authorization: Bearer syntheticFakeBearerToken12345",
+      "basicNote": "Basic c3ludGhldGljOnBhc3M=",
+      "awsExample": "AKIAIOSFODNN7EXAMPLE",
+      "githubFake": "ghp_FAKE00000000000000000000000000000000",
+      "stripeFake": "sk_test_FAKE000000000000",
+      "slackFake": "xoxb-FAKE00000000-000000000000",
+      "openAiFake": "sk-proj-FAKE000000000000000000000000",
+      "googleFake": "AIzaSyFAKE00000000000000000000000000000",
+      "pemFake": "-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKEBASE64DATAONLY\n-----END RSA PRIVATE KEY-----",
+      "truncatedPemFake": "-----BEGIN PRIVATE KEY-----\nMIIETRUNCATEDFAKECONTENT"
+    },
+    "__proto__": {
+      "polluted": true
+    }
+  }
+}

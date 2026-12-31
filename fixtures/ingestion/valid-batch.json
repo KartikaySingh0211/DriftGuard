@@ -1,0 +1,70 @@
+{
+  "migrationId": "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab",
+  "batchId": "batch-2026-12-31T14:00:00Z-01",
+  "traces": [
+    {
+      "traceKey": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "routePattern": "POST /v1/orders",
+      "httpMethod": "POST",
+      "mode": "shadow",
+      "idempotencyKey": "idem-99812",
+      "sideEffectMode": "isolated",
+      "capturedAt": "2026-12-31T13:59:58.412Z",
+      "baseline": {
+        "status": 201,
+        "latencyMs": 44,
+        "body": {
+          "orderId": "ord_1",
+          "total": 199.99,
+          "createdAt": "2026-12-31T13:59:58Z"
+        },
+        "bodyTruncated": false
+      },
+      "candidate": {
+        "status": 201,
+        "latencyMs": 11,
+        "body": {
+          "orderId": "ord_1",
+          "total": 200.0,
+          "createdAt": "2026-12-31T13:59:59Z"
+        },
+        "bodyTruncated": false
+      },
+      "capturedHeaders": {
+        "content-type": "application/json",
+        "x-idempotency-key": "idem-99812",
+        "x-request-id": "req-fixture-001",
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "parityStatus": "mismatch",
+      "diffSummary": {
+        "changedPaths": ["$.total"],
+        "reason": "float_delta_exceeds_epsilon"
+      },
+      "driftDetected": true,
+      "redactionApplied": true,
+      "redactionVersion": "1.0.0",
+      "redactedFieldCount": 0,
+      "dbMutations": [
+        {
+          "runtimeSide": "baseline",
+          "tableName": "orders",
+          "operation": "INSERT",
+          "rowFingerprint": "sha256:037bf39a0add00dc5a17793c84c064eaac26e0ff4c10ef989722c86f6a02c37a",
+          "lagMs": 12,
+          "driftAgainstBaseline": false,
+          "occurredAt": "2026-12-31T13:59:58.424Z"
+        },
+        {
+          "runtimeSide": "candidate",
+          "tableName": "orders",
+          "operation": "INSERT",
+          "rowFingerprint": "sha256:617a49bde7977fece218d29180312eb8cf7120917a69d36e3cc1f56880252b3f",
+          "lagMs": 19,
+          "driftAgainstBaseline": true,
+          "occurredAt": "2026-12-31T13:59:58.431Z"
+        }
+      ]
+    }
+  ]
+}

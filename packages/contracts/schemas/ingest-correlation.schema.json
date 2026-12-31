@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://driftguard.local/schemas/ingest-correlation.schema.json",
+  "title": "DriftGuard Correlation Ingestion Batch",
+  "description": "Strict schema for POST /v1/ingest/correlation payloads. Mirrors PostgreSQL CHECK constraints in db/migrations/0001_initial_schema.sql and runtime validation in packages/contracts/src/validator.ts. Raw byte size (<= 2097152 bytes) and UTF-8 JSON preview byte caps (body <= 65536, headers <= 4096, diffSummary <= 16384) are enforced by the runtime validator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["migrationId", "batchId", "traces"],
+  "properties": {
+    "migrationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "batchId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "traces": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/trace"
+      }
+    }
+  },
+  "$defs": {
+    "sidePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "latencyMs"],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "latencyMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "body": {
+          "description": "Redacted JSON preview value (UTF-8 serialized byte cap: 65536 bytes enforced by validator/DB)."
+        },
+        "bodyTruncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "dbMutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtimeSide", "tableName", "operation", "rowFingerprint"],
+      "properties": {
+        "runtimeSide": {
+          "type": "string",
+          "enum": ["baseline", "candidate"]
+        },
+        "tableName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,127}$"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["INSERT", "UPDATE", "DELETE"]
+        },
+        "rowFingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "lagMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "driftAgainstBaseline": {
+          "type": "boolean"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "traceKey",
+        "routePattern",
+        "httpMethod",
+        "mode",
+        "sideEffectMode",
+        "capturedAt",
+        "redactionApplied",
+        "redactionVersion",
+        "redactedFieldCount"
+      ],
+      "properties": {
+        "traceKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{16,128}$"
+        },
+        "routePattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^?#\\u0000-\\u001F\\u007F]{1,256}$"
+        },
+        "httpMethod": {
+          "type": "string",
+          "enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["shadow", "canary"]
+        },
+        "idempotencyKey": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "sideEffectMode": {
+          "type": "string",
+          "enum": ["isolated", "dry_run", "mocked", "live_canary"]
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "baseline": {
+          "$ref": "#/$defs/sidePayload"
+        },
+        "candidate": {
+          "$ref": "#/$defs/sidePayload"
+        },
+        "capturedHeaders": {
+          "description": "Allowlist-sanitized HTTP header map (UTF-8 serialized byte cap: 4096 bytes enforced by validator/DB).",
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "parityStatus": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "match",
+            "mismatch",
+            "error",
+            "baseline_only",
+            "candidate_only"
+          ]
+        },
+        "diffSummary": {
+          "description": "Bounded semantic diff summary (UTF-8 serialized byte cap: 16384 bytes enforced by validator/DB)."
+        },
+        "driftDetected": {
+          "type": "boolean"
+        },
+        "redactionApplied": {
+          "const": true
+        },
+        "redactionVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9A-Za-z._-]{1,32}$"
+        },
+        "redactedFieldCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dbMutations": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/dbMutation"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": { "const": "shadow" }
+            },
+            "required": ["mode"]
+          },
+          "then": {
+            "properties": {
+              "sideEffectMode": {
+                "enum": ["isolated", "dry_run", "mocked"]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

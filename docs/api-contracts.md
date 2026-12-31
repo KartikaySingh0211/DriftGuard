@@ -1,13 +1,173 @@
 # DriftGuard API Contracts
 
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The HTTP server runtime and control-plane endpoints (`GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, `GET /v1/migrations/:id/traces` referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) are **planned for Phase 3.1 / 3.2** and are not implemented yet.
+
+Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
+
+---
+
 ## Ingestion Endpoint
 
 ### `POST /v1/ingest/correlation`
-- **Auth:** HMAC signature header or Bearer token (service-to-service).
-- **Idempotency:** Duplicate `(migration_id, trace_key)` entries are safely upserted/ignored.
-- **Payload Limits:** Bounded batch size and truncated body previews; secrets/PII must be scrubbed before ingestion.
 
-#### Request Body
+Accepts a bounded batch of correlated, **already-redacted** baseline vs. candidate HTTP traces and optional database mutation fingerprint events scoped to a single `migrationId`.
+
+- **Idempotency:** Duplicate `(migration_id, trace_key)` entries are scoped by `UNIQUE (migration_id, trace_key)` and safely deduplicated/upserted by the Phase 3.1 ingestion service. Out-of-order DB mutation events can be persisted with `trace_id = NULL` and reconciled on `(migration_id, trace_key)`.
+- **Deployment boundary:** Single-tenant self-hosted v1.
+
+---
+
+### Authentication
+
+Service-to-service requests authenticate using HMAC-SHA256 headers (verified by `verifyHmacHeaders` in [`packages/contracts/src/validator.ts`](../packages/contracts/src/validator.ts)):
+
+| Header | Format / Rule |
+| :--- | :--- |
+| `X-DriftGuard-Key-Id` | Required. Matches `^[A-Za-z0-9._:-]{1,128}$`. |
+| `X-DriftGuard-Timestamp` | Required. Unix epoch **seconds**, no leading zeros (`^(?:0|[1-9]\d{0,11})$`), within **`±300` seconds** (`HMAC_MAX_SKEW_SECONDS = 300`) of server time. |
+| `X-DriftGuard-Signature` | Required. Format `v1=<64 lowercase hex>` (`^v1=[0-9a-f]{64}$`). |
+
+- **Canonical signing string:**
+  ```text
+  <timestamp>\n<keyId>\n<rawBody>
+  ```
+  Control characters (`[\x00-\x1F\x7F]`) are rejected in `timestamp` and `keyId`. Signatures are computed over the exact raw request body UTF-8 bytes and compared in constant time via `crypto.timingSafeEqual`.
+- **Strict HMAC-over-Bearer precedence:** `parseAuthMode` inspects headers case-insensitively. If **any** `X-DriftGuard-*` HMAC header is present (even incomplete, malformed, or duplicated), HMAC mode is selected exclusively with **zero fallback** to `Authorization: Bearer ...`. Duplicate/array header values are rejected as ambiguous (`401`).
+- **Bearer token status:** `parseAuthMode` recognizes `Authorization: Bearer <token>` syntax (single non-whitespace token), but full Bearer token verification middleware is planned for the Phase 3.1 NestJS control plane.
+
+---
+
+### Content-Type & Payload Limits
+
+Validated by `validateContentTypeAndSize` and `validateIngestionBatch`:
+
+| Constraint | Limit / Value | Failure Status |
+| :--- | :--- | :--- |
+| `Content-Type` | Must be `application/json` (optional parameters like `; charset=utf-8` allowed) | `415 UNSUPPORTED_MEDIA_TYPE` |
+| Raw request body size | `<= 2,097,152` bytes (`2 MiB`) | `413 PAYLOAD_TOO_LARGE` |
+| `traces` array length | `1..200` entries | `400 INVALID_PAYLOAD` |
+| `dbMutations` per trace | `0..100` entries | `400 INVALID_PAYLOAD` |
+| `baseline.body` / `candidate.body` | `<= 65,536` bytes (`64 KiB`), estimated PG `jsonb::text` UTF-8 bytes | `400 INVALID_PAYLOAD` |
+| `diffSummary` | `<= 16,384` bytes (`16 KiB`), estimated PG `jsonb::text` UTF-8 bytes | `400 INVALID_PAYLOAD` |
+| `capturedHeaders` | `<= 4,096` bytes (`4 KiB`), estimated PG `jsonb::text` UTF-8 bytes | `400 INVALID_PAYLOAD` |
+| Redaction nesting depth | `16` (`MAX_REDACTION_DEPTH`); safety scanner allows `20` | Truncated to `[REDACTED:DEPTH_LIMIT]` / rejected `400` |
+| Redaction keys per object | `100` (`MAX_KEYS_PER_OBJECT`) | Truncated with `"[REDACTED:KEY_LIMIT]": true` |
+| Redaction elements per array | `200` (`MAX_ELEMENTS_PER_ARRAY`) | Truncated with `"[REDACTED:ARRAY_LIMIT]"` |
+| Structural safety scan cap | `100,000` visited nodes (`MAX_SAFETY_SCAN_NODES`) | `400 INVALID_PAYLOAD` |
+
+> **PostgreSQL byte-length parity:** PostgreSQL's `jsonb::text` formats structural `:` as `: ` and `,` as `, ` outside string literals. `estimatePgJsonbByteLength()` counts those extra spaces so payloads accepted by the validator also pass PostgreSQL `octet_length(col::text)` `CHECK` constraints.
+
+---
+
+### Schema & Hard Safety Invariants
+
+All objects (`envelope`, `trace`, `baseline`/`candidate`, `dbMutation`) enforce `additionalProperties: false` and recursively reject own `__proto__`, `constructor`, and `prototype` keys (enumerable and non-enumerable via `Object.getOwnPropertyNames`).
+
+Key field rules and invariants:
+
+- **`migrationId`**: UUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, case-insensitive).
+- **`batchId`**: `^[A-Za-z0-9._:-]{1,128}$`.
+- **`traceKey`**: `^[A-Za-z0-9._:-]{16,128}$` (supports W3C `traceparent` strings).
+- **`routePattern`**: `1..256` characters; **must not** be whitespace-only, contain `?` or `#`, or contain ASCII control characters (`[\x00-\x1F\x7F]`).
+- **`httpMethod`**: `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE`.
+- **`mode`**: `shadow` or `canary`.
+- **`sideEffectMode`**: `isolated`, `dry_run`, `mocked`, or `live_canary`.
+- **No live writes in shadow mode (HARD INVARIANT):** `mode: "shadow"` paired with `sideEffectMode: "live_canary"` is rejected with **`422 POLICY_VIOLATION`** and blocked by SQL constraint `chk_traffic_traces_no_shadow_live_writes`.
+- **`idempotencyKey`**: optional `null` or `^[A-Za-z0-9._:-]{1,128}$`.
+- **`capturedAt` / `dbMutations[].occurredAt`**: strict ISO-8601 timestamp with timezone (`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$`). The runtime validator also verifies calendar round-trips to reject rollover dates like `2026-02-29T00:00:00Z`, `2026-02-31T00:00:00Z`, and `2026-04-31T00:00:00Z`.
+- **`redactionApplied`**: **must** be boolean `true` (`422 POLICY_VIOLATION` otherwise; enforced in SQL by `CHECK (redaction_applied = true)`).
+- **`redactionVersion`**: `^[0-9A-Za-z._-]{1,32}$` (current constant: `"1.0.0"`).
+- **`status`**: integer `100..599`.
+- **INT4 numeric bounds:** `latencyMs`, `lagMs`, and `redactedFieldCount` must be integers in `0..2,147,483,647` (`MAX_INT4`) matching PostgreSQL `INT`. (Note: the Draft 2020-12 JSON Schema checks `minimum: 0`; `MAX_INT4` is enforced by `validator.ts` and PostgreSQL.)
+- **`capturedHeaders`**: `null` or object of string values. Allowlist-first (`content-type`, `content-length`, `accept`, `x-request-id`, `traceparent`, `tracestate`, `x-idempotency-key`); denied or non-allowlisted header names fail with **`422 POLICY_VIOLATION`**; duplicate keys after case-folding or control characters (including CRLF) fail with **`400 INVALID_PAYLOAD`**. Normalized keys are lowercase.
+- **`parityStatus`**: `pending`, `match`, `mismatch`, `error`, `baseline_only`, `candidate_only`.
+- **`dbMutations[].runtimeSide`**: `baseline` or `candidate`.
+- **`dbMutations[].tableName`**: `^[A-Za-z_][A-Za-z0-9_.]{0,127}$`.
+- **`dbMutations[].operation`**: `INSERT`, `UPDATE`, or `DELETE`.
+- **`dbMutations[].rowFingerprint`**: full lowercase SHA-256 format `^sha256:[0-9a-f]{64}$`.
+- **Strict JSON values:** `baseline.body`, `candidate.body`, and `diffSummary` reject `undefined`, functions, symbols, `bigint`, `NaN`/`Infinity`, sparse arrays, circular references, and non-plain object instances.
+
+---
+
+### Redaction Rules & Markers
+
+Implemented in [`packages/contracts/src/redactor.ts`](../packages/contracts/src/redactor.ts) (`REDACTION_VERSION = "1.0.0"`). All functions are fail-closed, never mutate caller inputs, clone objects with `Object.create(null)`, never emit hashes/lengths/last-4 fragments, and have zero raw fallback.
+
+| Marker (`REDACTION_MARKERS`) | Trigger |
+| :--- | :--- |
+| `[REDACTED]` | Sensitive JSON key matched via `DENIED_JSON_KEYS` / `DENIED_JSON_KEY_WORDS` (e.g., `password`, `secret`, `token`, `apiKey`, `ssn`, `creditCard`, `cvv`, `email`, `phone`, `dob`, `iban`) |
+| `[REDACTED:AUTH]` | `Bearer` / `Basic` authorization scheme values |
+| `[REDACTED:JWT]` | Three-segment `eyJ...` JWT strings |
+| `[REDACTED:SECRET]` | AWS (`AKIA`/`ASIA`), GitHub (`gh[pousr]_`/`github_pat_`), Stripe (`sk`/`rk`/`pk` `_live_`/`_test_`), Slack (`xox[baprs]-`), OpenAI (`sk-`/`sk-proj-`), and Google (`AIza...`) tokens |
+| `[REDACTED:PRIVATE_KEY]` | Complete or truncated PEM `-----BEGIN ... PRIVATE KEY-----` and `-----BEGIN PGP PRIVATE KEY BLOCK-----` blocks |
+| `[REDACTED:CREDENTIAL_URL]` | Authority credentials inside URLs (`user:pass@host`, `:pass@host`, `token@host`) |
+| `[REDACTED:EMAIL]` | Email addresses |
+| `[REDACTED:PHONE]` | E.164 compact and formatted phone numbers (bounded to avoid UUIDs, trace keys, ISO timestamps) |
+| `[REDACTED:SSN]` | `\d{3}-\d{2}-\d{4}` |
+| `[REDACTED:CARD]` | 13–19 digit uniform-separator card numbers passing the Luhn checksum |
+| `[REDACTED:QUERY_PARAM]` | Sensitive query parameter values (and scrubbed parameter keys containing secrets/PII) |
+| `[REDACTED:OVERSIZED]` | Post-redaction JSON exceeds byte cap (estimated in PG `jsonb::text` bytes) |
+| `[REDACTED:DEPTH_LIMIT]` | Nesting depth `>= 16` |
+| `[REDACTED:KEY_LIMIT]` | Object has more than `100` enumerable keys |
+| `[REDACTED:ARRAY_LIMIT]` | Array has more than `200` elements |
+| `[REDACTED:CIRCULAR]` | Circular object reference detected |
+| `[REDACTED:UNPARSEABLE]` | Non-string/non-JSON value (`undefined`, function, symbol, invalid `Date`) |
+| `[REDACTED:ERROR]` | Fail-closed fallback on any unexpected runtime exception |
+| `[REDACTED:HEADER]` | Defined marker constant for redacted header values (`sanitizeHeaders` drops denied/non-allowlisted headers entirely before persistence) |
+
+- **Header sanitization (`sanitizeHeaders`):** Allowlist-first (`ALLOWED_HEADER_NAMES`) with case-insensitive denylist override (`DENIED_HEADER_NAMES` and `DENIED_HEADER_SUBSTRINGS` including `auth`, `cookie`, `secret`, `token`, `signature`, `password`, `passwd`, `apikey`, `api-key`, `credential`, `private-key`, `session`). Values of surviving headers are passed through string secret/PII scrubbing, and the serialized map is capped at `4,096` bytes.
+- **Route sanitization (`sanitizeRoutePattern`):** Strips `?query`, `#fragment`, and control characters, runs secret/PII scrubbing, and caps length to `256` characters.
+- **`"tokens"` key-matching trade-off:** Exact normalized `"tokens"` is in `DENIED_JSON_KEYS` and redacted immediately. It is intentionally omitted from `DENIED_JSON_KEY_WORDS` so benign plural telemetry fields (e.g., `promptTokens`, `totalTokens`) survive and wrapper objects (e.g., `nestedTokens`) are deep-walked so every child key and secret value pattern is still scrubbed. See [ADR-0002](adr/0002-data-schema-ingestion-and-redaction-contracts.md).
+
+---
+
+### Success Response Envelope (`IngestionBatchResponse`)
+
+Planned HTTP `200`/`202` response contract for Phase 3.1:
+
+```json
+{
+  "acceptedTraces": 1,
+  "deduplicatedTraces": 0,
+  "acceptedMutations": 2,
+  "batchId": "batch-2026-12-31T14:00:00Z-01",
+  "migrationId": "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab",
+  "requestId": "req-00000000-0000-4000-8000-000000000001"
+}
+```
+
+---
+
+### Safe Error Envelope (`SafeErrorEnvelope`)
+
+Errors never echo raw request bodies, attacker key names, signatures, secrets, or lookup error details:
+
+```json
+{
+  "errorCode": "POLICY_VIOLATION",
+  "message": "traces[0] violates safety invariant: mode 'shadow' cannot use sideEffectMode 'live_canary'.",
+  "requestId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+| HTTP Status | `errorCode` | Meaning / Emission Status |
+| :--- | :--- | :--- |
+| `400` | `INVALID_PAYLOAD` | Schema, regex, timestamp, INT4, JSON-serializability, node-limit, or preview-size violation (`@driftguard/contracts`). |
+| `400` | `PROTOTYPE_POLLUTION_REJECTED` | Forbidden `__proto__`, `constructor`, or `prototype` key detected (`@driftguard/contracts`). |
+| `401` | `UNAUTHORIZED` | Missing, incomplete, ambiguous, expired, malformed, or invalid HMAC auth headers (`@driftguard/contracts`). |
+| `403` | `FORBIDDEN` | Authenticated caller lacks permission for the migration (defined in `SafeErrorCode`; emitted by Phase 3.1 server). |
+| `413` | `PAYLOAD_TOO_LARGE` | Raw payload exceeds `2,097,152` bytes (`@driftguard/contracts`). |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` is missing or not `application/json` (`@driftguard/contracts`). |
+| `422` | `POLICY_VIOLATION` | Hard safety invariant violation: `shadow` + `live_canary`, `redactionApplied !== true`, or forbidden/non-allowlisted header in `capturedHeaders` (`@driftguard/contracts`). |
+| `429` | *(Planned — Phase 3.1)* | Per-key rate limit exceeded. Not yet in `SafeErrorCode` until the Phase 3.1 HTTP server introduces rate limiting. |
+| `500` | `INTERNAL_ERROR` | Safe generic server error without stack traces or internal details (defined in `SafeErrorCode`; emitted by Phase 3.1 server). |
+
+---
+
+### Request Body Example
+
+Verbatim copy of [`fixtures/ingestion/valid-batch.json`](../fixtures/ingestion/valid-batch.json):
+
 ```json
 {
   "migrationId": "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab",
@@ -24,30 +184,69 @@
       "baseline": {
         "status": 201,
         "latencyMs": 44,
-        "body": { "orderId": "ord_1", "total": 199.99, "createdAt": "2026-12-31T13:59:58Z" }
+        "body": {
+          "orderId": "ord_1",
+          "total": 199.99,
+          "createdAt": "2026-12-31T13:59:58Z"
+        },
+        "bodyTruncated": false
       },
       "candidate": {
         "status": 201,
         "latencyMs": 11,
-        "body": { "orderId": "ord_1", "total": 200.0, "createdAt": "2026-12-31T13:59:59Z" }
+        "body": {
+          "orderId": "ord_1",
+          "total": 200.0,
+          "createdAt": "2026-12-31T13:59:59Z"
+        },
+        "bodyTruncated": false
       },
+      "capturedHeaders": {
+        "content-type": "application/json",
+        "x-idempotency-key": "idem-99812",
+        "x-request-id": "req-fixture-001",
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "parityStatus": "mismatch",
+      "diffSummary": {
+        "changedPaths": ["$.total"],
+        "reason": "float_delta_exceeds_epsilon"
+      },
+      "driftDetected": true,
+      "redactionApplied": true,
+      "redactionVersion": "1.0.0",
+      "redactedFieldCount": 0,
       "dbMutations": [
         {
           "runtimeSide": "baseline",
           "tableName": "orders",
           "operation": "INSERT",
-          "rowFingerprint": "sha256:9f86d081884c7d65...",
-          "lagMs": 12
+          "rowFingerprint": "sha256:037bf39a0add00dc5a17793c84c064eaac26e0ff4c10ef989722c86f6a02c37a",
+          "lagMs": 12,
+          "driftAgainstBaseline": false,
+          "occurredAt": "2026-12-31T13:59:58.424Z"
         },
         {
           "runtimeSide": "candidate",
           "tableName": "orders",
           "operation": "INSERT",
-          "rowFingerprint": "sha256:e3b0c44298fc1c14...",
+          "rowFingerprint": "sha256:617a49bde7977fece218d29180312eb8cf7120917a69d36e3cc1f56880252b3f",
           "lagMs": 19,
-          "driftAgainstBaseline": true
+          "driftAgainstBaseline": true,
+          "occurredAt": "2026-12-31T13:59:58.431Z"
         }
       ]
     }
   ]
 }
+```
+
+---
+
+## Planned Control-Plane Endpoints (Phase 3.1 / 3.2 — Not Yet Implemented)
+
+The operator runbook ([`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) references the following planned endpoints, which will be specified in full when implemented in Phases 3.1 and 3.2:
+
+- `GET /v1/migrations`
+- `POST /v1/migrations/:id/rollback`
+- `GET /v1/migrations/:id/traces`
