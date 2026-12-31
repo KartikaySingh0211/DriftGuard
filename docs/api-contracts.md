@@ -1,6 +1,6 @@
 # DriftGuard API Contracts
 
-> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The HTTP server runtime and control-plane endpoints (`GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, `GET /v1/migrations/:id/traces` referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) are **planned for Phase 3.1 / 3.2** and are not implemented yet.
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The control-plane HTTP ingestion server, live `LISTEN/NOTIFY` collector, and endpoints (`GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, `GET /v1/migrations/:id/traces` referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) are **planned for Phase 3.1 / 3.2** and are not implemented yet.
 
 Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
 
@@ -326,6 +326,150 @@ Usage: driftguard-replay --fixtures <path> [--format <text|json>] [--out <path>]
 
 - **Exit codes:** `0` (all fixture cases passed or `--help`), `1` (one or more fixture cases failed), `2` (usage, config, policy, schema, I/O, prototype-pollution, or internal error).
 - **Fixture safety caps:** `5 MiB` file size (`5,242,880` bytes), `1,000` cases per fixture set (`MAX_FIXTURE_CASES`), JSON depth `64` (`MAX_FIXTURE_JSON_DEPTH`), JSON nodes `100,000` (`MAX_FIXTURE_JSON_NODES`), fatal UTF-8 decoding, `additionalProperties: false`, unique case IDs (`^[A-Za-z0-9._:-]{1,128}$`), and scrubbed error output with zero raw body/secret leakage.
+
+---
+
+## Proxy Admin API (Separate Listener, Default `127.0.0.1:9090`)
+
+Implemented in [`@driftguard/proxy`](../packages/proxy/src/proxy.ts) (see [ADR-0004](adr/0004-non-blocking-shadow-proxy-architecture.md) and [`docs/runbooks/proxy-deployment-and-tuning.md`](runbooks/proxy-deployment-and-tuning.md)). The admin server runs on an independent `http.Server` listener isolated from public proxy traffic.
+
+### Authentication & Header Rules
+
+- **Bind address:** Default `127.0.0.1:9090` (`adminHost` / `adminPort`). Binding `adminHost` to any non-loopback address without `adminToken` (`>= 16` chars, no control chars) **fails closed at startup**.
+- **Bearer token matching:** When `adminToken` is configured, every admin endpoint requires **exactly one** `Authorization: Bearer <token>` header. Duplicate `Authorization` headers (inspected on `req.rawHeaders`) or malformed/whitespace tokens are rejected with `401 UNAUTHORIZED` and `WWW-Authenticate: Bearer`. Matching hashes both presented and expected tokens with SHA-256 and compares via `crypto.timingSafeEqual` (zero length leak).
+- **Actor audit header:** `PUT /policy` reads optional `X-DriftGuard-Actor`, scrubs secrets/PII and control characters, truncates to `128` chars (default `"admin"`), and emits an NDJSON `policy_updated` audit log line containing `timestamp`, `level`, `event`, `changedFields`, `actor`, and `requestId` (`adm-<uuid>`).
+- **Public proxy outbound header:** Forwarded requests to baseline/candidate always strip any client-supplied `X-DriftGuard-*` headers unconditionally and inject `x-driftguard-trace-key: dg-<uuid>`. Inbound `X-Forwarded-*` and `Forwarded` headers are stripped unless `trustProxy: true`.
+- **Candidate-only write-guard headers (shadow non-idempotent isolation):** When a non-idempotent request (`POST`, `PUT`, `PATCH`, `DELETE`) is admitted for isolated shadow execution (`allowNonIdempotentShadow: true`, `sideEffectMode` in `isolated` | `dry_run` | `mocked`, valid single idempotency key, and reserved slot in `IdempotencyGuard`), `executeCandidateShadow` unconditionally strips any prior `x-driftguard-side-effect-mode`, `x-driftguard-dry-run`, and `x-driftguard-idempotency-key` headers and injects them **strictly on the candidate request** (never on baseline):
+  - `x-driftguard-side-effect-mode`: `"isolated"` | `"dry_run"` | `"mocked"`
+  - `x-driftguard-dry-run`: `"true"` (set **strictly** when `sideEffectMode === "dry_run"`)
+  - `x-driftguard-idempotency-key`: validated client idempotency key
+- **Idempotency key & method-override rules (inspected on `req.rawHeaders`, zero trimming):**
+  - Checks both `Idempotency-Key` and `X-Idempotency-Key` case-insensitively on raw header pairs. Duplicate occurrences of either header or differing values across the two headers fail closed as `conflicting_idempotency_key`.
+  - Empty strings, ASCII/C1 control characters (`CONTROL_CHAR_GLOBAL_PATTERN`), or values failing `IDEMPOTENCY_KEY_PATTERN` (`^[A-Za-z0-9._:-]{1,128}$`) fail closed as `invalid_idempotency_key` (zero whitespace trimming).
+  - Missing key on non-idempotent shadow requests fails closed as `missing_idempotency_key`.
+  - HTTP method-override headers (`X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`) and malformed `rawHeaders` **unconditionally** fail closed to `baseline_only` even when `allowNonIdempotentShadow: true`, incrementing `method_override` (strictly mutually exclusive with `non_idempotent`).
+- **Write-guard Prometheus metrics (`GET /metrics`):**
+  - `driftguard_proxy_shadow_skipped_total{reason="<reason>"}` now includes mutually exclusive write-guard reasons alongside `non_idempotent`, `oversized`, and `encoding`:
+    - `duplicate_write` — idempotency tuple `[migrationId, method, pathname, idempotencyKey]` already reserved within `idempotencyTtlMs`.
+    - `missing_idempotency_key` — neither `Idempotency-Key` nor `X-Idempotency-Key` present.
+    - `invalid_idempotency_key` — control characters, malformed `rawHeaders`, or failed `IDEMPOTENCY_KEY_PATTERN`.
+    - `conflicting_idempotency_key` — duplicate or mismatched `Idempotency-Key` / `X-Idempotency-Key` headers.
+    - `idempotency_cache_full` — bounded `IdempotencyGuard` reached `idempotencyMaxEntries` with zero expired slots (fail closed; unexpired reservations are never evicted).
+    - `method_override` — inbound request carried `X-HTTP-Method-Override`, `X-Method-Override`, or `X-HTTP-Method` (mutually exclusive with `non_idempotent`).
+  - `driftguard_proxy_shadow_isolated_writes_total` — counter of non-idempotent shadow write requests transmitted to the candidate under write-path isolation (paired with conservative pre-transmit-only reservation locking).
+
+### Endpoints
+
+| Method & Path | Response Content-Type | Behavior |
+| :--- | :--- | :--- |
+| `GET /healthz` | `application/json; charset=utf-8` | Returns `200 OK` with `{ status: "ok", shuttingDown, uptimeMs }`. |
+| `GET /metrics` | `text/plain; version=0.0.4; charset=utf-8` (default) or `application/json; charset=utf-8` (when `Accept` includes `application/json`) | Returns low-cardinality aggregate counters/gauges only (`driftguard_proxy_*` in Prometheus format or `ProxyMetricsSnapshot` in JSON). Zero raw URL, route, query, IP, or `traceKey` labels. |
+| `GET /policy` | `application/json; charset=utf-8` | Returns `200 OK` with `PolicySnapshot` (current mutable runtime policy plus immutable startup fields). |
+| `PUT /policy` | `application/json; charset=utf-8` | Atomically updates allowed mutable runtime policy fields, updates `ShadowQueue` runtime limits, emits `policy_updated` audit log, and returns `200 OK` with updated `PolicySnapshot`. |
+
+### `PUT /policy` Mutable vs. Immutable Fields
+
+- **Mutable fields (`ALLOWED_RUNTIME_POLICY_KEYS`):**
+  - `shadowPercent` — integer `0..100`
+  - `canaryPercent` — integer `0..100` (`shadowPercent + canaryPercent <= 100`; `shadowPercent` must stay `0` when `sideEffectMode === "live_canary"`)
+  - `candidateTimeoutMs` — integer `1..30000`
+  - `dropPolicy` — `"drop_newest"` \| `"drop_oldest"`
+  - `maxQueueWaitMs` — integer `1..60000`
+- **Immutable fields (rejected with `400 INVALID_PAYLOAD`):** `baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, `maxShadowQueueSize`, `maxShadowQueueBytes`, `maxInFlightShadow`, `maxShadowRequestBytes`, `maxCandidateResponseBytes`, `idempotencyMaxEntries`, `idempotencyTtlMs`, `trustProxy`, and any unknown key.
+- **Startup safety check:** `allowNonIdempotentShadow: true` combined with `sideEffectMode: "live_canary"` is rejected at startup with `ProxyConfigError`. `idempotencyMaxEntries` accepts integer `1..1000000` (default `10000`); `idempotencyTtlMs` accepts integer `1000..3600000` ms (default `300000`).
+- **Request body requirements:** `Content-Type` must be `application/json` (otherwise `415 UNSUPPORTED_MEDIA_TYPE`), non-empty valid JSON object (`<= 16,384` bytes; larger bodies fail with `413 PAYLOAD_TOO_LARGE` and close the connection if mid-upload), at least one allowed field, and zero prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
+
+### Admin & Data-Plane Error Responses
+
+Error envelopes follow `{ errorCode, message, requestId }` with `Cache-Control: no-store`. Note that `UPSTREAM_TIMEOUT` and `UPSTREAM_ERROR` are **proxy-emitted** safe error codes on the data-plane listener (distinct from `@driftguard/contracts` ingestion `SafeErrorCode` values).
+
+| HTTP Status | `errorCode` | Listener | Meaning |
+| :--- | :--- | :--- | :--- |
+| `400` | `INVALID_PAYLOAD` | Proxy / Admin | Malformed HTTP request/path, unknown or immutable policy field, empty body, or out-of-range field value. |
+| `400` | `PROTOTYPE_POLLUTION_REJECTED` | Admin | `__proto__`, `constructor`, or `prototype` key detected in `PUT /policy` JSON. |
+| `401` | `UNAUTHORIZED` | Admin | Missing, invalid, or duplicate `Authorization: Bearer` token (`WWW-Authenticate: Bearer`). |
+| `404` | `INVALID_PAYLOAD` | Admin | Admin route not found. |
+| `405` | `INVALID_PAYLOAD` | Admin | HTTP method not allowed for admin route. |
+| `413` | `PAYLOAD_TOO_LARGE` | Admin | `PUT /policy` body exceeds `16,384` bytes. |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | Admin | `PUT /policy` `Content-Type` is not `application/json`. |
+| `422` | `POLICY_VIOLATION` | Admin | `shadowPercent + canaryPercent > 100`, or `shadowPercent > 0` while `sideEffectMode === "live_canary"`. |
+| `500` | `INTERNAL_ERROR` | Admin | Safe generic failure while applying policy update. |
+| `502` | `UPSTREAM_ERROR` | Proxy *(proxy-emitted)* | Baseline (or canary) upstream reset, refused, or returned an invalid stream error. |
+| `503` | `INTERNAL_ERROR` | Proxy | Proxy is shutting down. |
+| `504` | `UPSTREAM_TIMEOUT` | Proxy *(proxy-emitted)* | Baseline exceeded `baselineTimeoutMs` (or canary exceeded `candidateTimeoutMs`). |
+
+Internal shadow/trace fault taxonomy (`FaultCode` in [`packages/proxy/src/types.ts`](../packages/proxy/src/types.ts)): `TIMEOUT`, `RESET`, `ABORTED`, `OVERSIZED`, `QUEUE_FULL`, `QUEUE_STALE`, `CONCURRENCY_LIMIT`, `UPSTREAM_ERROR`, `BAD_ENCODING`.
+
+### Admin `PUT /policy` Example
+
+```json
+{
+  "shadowPercent": 25,
+  "candidateTimeoutMs": 200,
+  "dropPolicy": "drop_newest"
+}
+```
+
+Response (`200 OK`):
+
+```json
+{
+  "shadowPercent": 25,
+  "canaryPercent": 0,
+  "candidateTimeoutMs": 200,
+  "dropPolicy": "drop_newest",
+  "maxQueueWaitMs": 500,
+  "baselineOrigin": "http://127.0.0.1:3001",
+  "candidateOrigin": "http://127.0.0.1:3002",
+  "allowNonIdempotentShadow": false,
+  "allowLiveWrites": false,
+  "sideEffectMode": "isolated",
+  "maxShadowQueueSize": 1000,
+  "maxShadowQueueBytes": 8388608,
+  "maxInFlightShadow": 64,
+  "maxShadowRequestBytes": 65536,
+  "maxCandidateResponseBytes": 65536,
+  "idempotencyMaxEntries": 10000,
+  "idempotencyTtlMs": 300000,
+  "trustProxy": false
+}
+```
+
+---
+
+## Row Fingerprint Trigger Hook `pg_notify` Payload Contract
+
+Implemented in the opt-in PostgreSQL 13+ trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql) (see [ADR-0005](adr/0005-write-path-isolation-and-row-fingerprint-emitter.md)).
+
+- **Channel:** Default `'driftguard_mutations'` (overridable via `driftguard.notify_channel`, matching `^[a-z_][a-z0-9_]{0,62}$`).
+- **Required transaction-local GUCs (set with `SET LOCAL` or `set_config(..., ..., true)`):**
+  - `driftguard.trace_key` — `^[A-Za-z0-9._:-]{16,128}$`
+  - `driftguard.runtime_side` — `'baseline'` or `'candidate'` *(note: the future `LISTEN/NOTIFY` collector MUST bind `runtimeSide` to the authenticated DB connection source, never trusting this GUC alone)*
+- **Payload shape (`< 8,000` UTF-8 bytes, zero raw row values or secrets):**
+
+```json
+{
+  "tableName": "public.orders",
+  "operation": "INSERT",
+  "runtimeSide": "baseline",
+  "traceKey": "dg-00000000-0000-4000-8000-000000000001",
+  "rowFingerprint": "sha256:037bf39a0add00dc5a17793c84c064eaac26e0ff4c10ef989722c86f6a02c37a",
+  "columnCount": 4,
+  "occurredAt": "2027-01-01T12:00:00.123Z"
+}
+```
+
+| Field | Format / Constraint | Notes |
+| :--- | :--- | :--- |
+| `tableName` | `TG_TABLE_SCHEMA \|\| '.' \|\| TG_TABLE_NAME`, matches `^[A-Za-z_][A-Za-z0-9_.]{0,127}$` | Schema-qualified table identifier. |
+| `operation` | `"INSERT"` \| `"UPDATE"` \| `"DELETE"` | Trigger `TG_OP`; uses `OLD` on `DELETE`, `NEW` otherwise. |
+| `runtimeSide` | `"baseline"` \| `"candidate"` | From `driftguard.runtime_side`; must be verified against connection source by collector. |
+| `traceKey` | `^[A-Za-z0-9._:-]{16,128}$` | From `driftguard.trace_key`. |
+| `rowFingerprint` | `^sha256:[0-9a-f]{64}$` | Unkeyed SHA-256 over compact `COLLATE "C"` canonical JSON of allowlisted `TG_ARGV` columns only. |
+| `columnCount` | Integer `>= 0` | Count of allowlisted columns actually present in the row JSONB. |
+| `occurredAt` | `YYYY-MM-DD"T"HH24:MI:SS.MS"Z"` (UTC) | Generated via `clock_timestamp() AT TIME ZONE 'UTC'`. |
+
+If either required GUC is unset/blank, invalid, the payload is `>= 8,000` bytes, or any canonicalization bound (`65,536` bytes, `16` depth, `10,000` steps, `5,000` array elements, `10,000` stack length) is exceeded, the hook silently returns `COALESCE(NEW, OLD)` without aborting the host transaction or emitting `SQLERRM`.
 
 ---
 

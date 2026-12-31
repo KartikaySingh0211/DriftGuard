@@ -10,8 +10,9 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/diff",
-    "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/diff",
-    "test": "npm run test --workspaces --if-present"
+    "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/emitter && npm run build --workspace=@driftguard/diff && npm run build --workspace=@driftguard/proxy",
+    "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/emitter && npm run typecheck --workspace=@driftguard/diff && npm run typecheck --workspace=@driftguard/proxy",
+    "test": "npm run test --workspaces --if-present",
+    "benchmark:proxy": "npm run benchmark --workspace=@driftguard/proxy"
   }
 }
