@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+Phase 2 release — **Shadow Proxy & Side-Effect Guard** (Sub-Phases 2.1 & 2.2).
+
 ### Added
 - **Sub-Phase 2.2 — Write-Path Isolation & Row Fingerprint Emitter:**
   - Write-path isolation & idempotency guard in [`packages/proxy/src/write-guard.ts`](./packages/proxy/src/write-guard.ts) integrated into [`packages/proxy/src/proxy.ts`](./packages/proxy/src/proxy.ts), `config.ts`, `metrics.ts`, and `types.ts`: raw `req.rawHeaders` parsing for `Idempotency-Key` / `X-Idempotency-Key` (zero trimming, duplicate/conflict rejection), unconditional fail-closed HTTP method-override blocking (`X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`), bounded ephemeral HMAC-SHA256 (`randomBytes(32)`) TTL `IdempotencyGuard` failing closed as `idempotency_cache_full` rather than evicting unexpired entries, conservative pre-transmit-only reservation release, candidate-only isolation headers (`x-driftguard-side-effect-mode`, `x-driftguard-dry-run: true` strictly when `dry_run`, `x-driftguard-idempotency-key`), and startup rejection of `allowNonIdempotentShadow: true` + `sideEffectMode: "live_canary"`.
@@ -68,7 +72,7 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 ## Planned Release Milestones
 
 - **`v0.1.0`** *(released 2026-12-31)* — Phase 1 complete: Contracts, Schema & Replay Harness.
-- **`v0.2.0`** — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
+- **`v0.2.0`** *(released 2027-01-01)* — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
 - **`v0.3.0`** — Phase 3 complete: Control Plane & Gate Engine.
 - **`v0.4.0`** — Phase 4 complete: Cutover Console & Demo Benchmark.
 - **`v1.0.0`** — Release-ready, documented, benchmarked DriftGuard.

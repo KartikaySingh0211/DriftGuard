@@ -2,7 +2,7 @@
 
 **DriftGuard** is a self-hostable control plane and verification layer for **phased, zero-downtime language and runtime migrations** (for example, migrating services or hot paths from Python or Node.js to Rust). Instead of relying solely on aggregate HTTP metrics or ad-hoc SQL checks, it correlates mirrored request/response pairs with database mutation fingerprints on a shared `trace_key`, computes deterministic semantic diffs, and evaluates sliding-window `PASS`, `HOLD`, and `ROLLBACK` cutover gates with immutable audit logs.
 
-[![Status](https://img.shields.io/badge/Status-Phase%202%20%282.1%20%2B%202.2%29%20Implemented%20%28v0.1.0%20Tagged%29-brightgreen)](docs/roadmap.md)
+[![Status](https://img.shields.io/badge/Status-v0.2.0%20%28Phase%202%20Complete%29-brightgreen)](docs/roadmap.md)
 [![Contracts](https://img.shields.io/badge/%40driftguard%2Fcontracts-TypeScript%20%28Zero%20Runtime%20Deps%29-3178C6?logo=typescript&logoColor=white)](packages/contracts/src/index.ts)
 [![Emitter](https://img.shields.io/badge/%40driftguard%2Femitter-Row%20Fingerprint%20%26%20Correlator-3178C6?logo=typescript&logoColor=white)](packages/emitter/src/index.ts)
 [![Diff](https://img.shields.io/badge/%40driftguard%2Fdiff-Semantic%20Diff%20%26%20Replay%20CLI-3178C6?logo=typescript&logoColor=white)](packages/diff/src/index.ts)
@@ -18,7 +18,7 @@
 ---
 
 > [!NOTE]
-> **Project Status (`Phase 2 (2.1 + 2.2) Implemented` on `develop`; `v0.1.0` tagged on `main`, `v0.2.0` awaits release merge):** DriftGuard now includes **Phase 1.1** (PostgreSQL 13+ schema migration, rollback/seed scripts, `@driftguard/contracts`, fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 helpers, Draft 2020-12 JSON Schema, 43 tests), **Phase 1.2** (`@driftguard/diff` semantic diff engine, `driftguard-replay` CLI, 18 core fixtures, 41 passing tests + 1 Windows symlink skip), **Phase 2.1** (`@driftguard/proxy` zero-external-dependency non-blocking shadow/canary reverse proxy, `driftguard-proxy` CLI, separate admin server, bounded `ShadowQueue` & `BoundedTraceSink`, 6-scenario fault-injection benchmark), and **Phase 2.2** (write-path isolation & `IdempotencyGuard`, unconditional method-override blocking, candidate-only isolation headers, `@driftguard/emitter` row fingerprint computer / `DbMutationCorrelator` / `BoundedMutationEmitter`, opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, 27 emitter tests, 63 total proxy tests, and live `PostgreSQL 16.16` Docker verification). Live `LISTEN/NOTIFY` collector & NestJS API server (3.x), Next.js console (4.1), and full demo harness (4.2) have not been built yet.
+> **Project Status (`v0.2.0` — Phase 2 Complete):** DriftGuard now includes **Phase 1.1** (PostgreSQL 13+ schema migration, rollback/seed scripts, `@driftguard/contracts`, fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 helpers, Draft 2020-12 JSON Schema, 43 tests), **Phase 1.2** (`@driftguard/diff` semantic diff engine, `driftguard-replay` CLI, 18 core fixtures, 41 passing tests + 1 Windows symlink skip), **Phase 2.1** (`@driftguard/proxy` zero-external-dependency non-blocking shadow/canary reverse proxy, `driftguard-proxy` CLI, separate admin server, bounded `ShadowQueue` & `BoundedTraceSink`, 6-scenario fault-injection benchmark), and **Phase 2.2** (write-path isolation & `IdempotencyGuard`, unconditional method-override blocking, candidate-only isolation headers, `@driftguard/emitter` row fingerprint computer / `DbMutationCorrelator` / `BoundedMutationEmitter`, opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, 27 emitter tests, 63 total proxy tests, and live `PostgreSQL 16.16` Docker verification). Live `LISTEN/NOTIFY` collector & NestJS API server (3.x), Next.js console (4.1), and full demo harness (4.2) have not been built yet.
 
 ---
 
@@ -383,7 +383,7 @@ Tracked in detail in [`docs/roadmap.md`](docs/roadmap.md) and [`CHANGELOG.md`](C
 - [x] **`v0.1.0` — Phase 1: Contracts, Schema & Replay Harness**
   - [x] Sub-Phase 1.1: Data, Ingestion & Redaction Contracts ([ADR-0002](docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md))
   - [x] Sub-Phase 1.2: Semantic Diff & Deterministic Replay Engine ([ADR-0003](docs/adr/0003-semantic-diff-and-replay-engine.md))
-- [ ] **`v0.2.0` — Phase 2: Shadow Proxy & Side-Effect Guard (Data Plane)**
+- [x] **`v0.2.0` — Phase 2: Shadow Proxy & Side-Effect Guard (Data Plane)**
   - [x] Sub-Phase 2.1: Non-Blocking Tee & Timeout Isolation ([ADR-0004](docs/adr/0004-non-blocking-shadow-proxy-architecture.md))
   - [x] Sub-Phase 2.2: Write-Path Isolation & Row Fingerprint Emitter ([ADR-0005](docs/adr/0005-write-path-isolation-and-row-fingerprint-emitter.md))
 - [ ] **`v0.3.0` — Phase 3: Control Plane & Gate Engine (NestJS + PostgreSQL)**
