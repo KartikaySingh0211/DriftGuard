@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-31
+
+Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2).
+
 ### Added
 - **Sub-Phase 1.2 — Semantic Diff & Deterministic Replay Engine:**
   - `@driftguard/diff` workspace package ([`packages/diff/`](./packages/diff/)) implementing deterministic semantic JSON diffing (`diffJsonValues`, `compareResponses`, `normalizeDiffConfig`), UTF-16 code-unit key sorting, overflow-safe `epsilon` / `relativeEpsilon` tolerances, explicit `nanPolicy`, `treatMissingAsNull`, non-finite preview tags (`[NON_FINITE:NaN]`, `[NON_FINITE:Infinity]`, `[NON_FINITE:-Infinity]`), `dbMutations` drift override, and bounded PostgreSQL `jsonb::text` diff summaries (`<= 16,384` bytes).
@@ -20,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disposable/development rollback script [`db/migrations/0001_initial_schema.down.sql`](./db/migrations/0001_initial_schema.down.sql), idempotent redacted seed [`db/seeds/001_sample_migration.sql`](./db/seeds/001_sample_migration.sql), and migration guide [`db/README.md`](./db/README.md).
   - Zero-runtime-dependency `@driftguard/contracts` workspace package ([`packages/contracts/`](./packages/contracts/)) providing constants, TypeScript DB/API/error contracts, fail-closed PII/secret redactor (with `Object.create(null)` cloning, linear-time PEM/PGP and credentialed-URL scanners, Luhn card check, allowlist-first headers, and PostgreSQL `jsonb::text` byte-length estimator), strict ingestion validator, and HMAC-SHA256 verification helpers with strict HMAC-over-Bearer precedence.
   - Draft 2020-12 JSON Schema [`packages/contracts/schemas/ingest-correlation.schema.json`](./packages/contracts/schemas/ingest-correlation.schema.json) and fixtures (`fixtures/ingestion/valid-batch.json`, `fixtures/ingestion/unredacted-sample.json`).
-  - 41 automated contract, redactor, validator/auth, JSON Schema, and embedded PostgreSQL WASM (`@electric-sql/pglite`) migration tests across 11 suites.
+  - 41 automated contract, redactor, validator/auth, JSON Schema, and embedded PostgreSQL WASM (`@electric-sql/pglite`) migration tests across 11 suites (expanded to 43 passing tests with Sub-Phase 1.2 redactor regressions).
   - ADR documenting schema, ingestion, redaction, `"tokens"` trade-off, and dependency decisions in [`docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md`](./docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md).
 - Git branching, Conventional Commits, PR sign-off, and SemVer release workflow in [`docs/git-workflow.md`](./docs/git-workflow.md).
 - Auto-populated pull request checklist in [`.github/pull_request_template.md`](./.github/pull_request_template.md).
@@ -38,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Planned Release Milestones
 
-- **`v0.1.0`** — Phase 1 complete: Contracts, Schema & Replay Harness.
+- **`v0.1.0`** *(released 2026-12-31)* — Phase 1 complete: Contracts, Schema & Replay Harness.
 - **`v0.2.0`** — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
 - **`v0.3.0`** — Phase 3 complete: Control Plane & Gate Engine.
 - **`v0.4.0`** — Phase 4 complete: Cutover Console & Demo Benchmark.

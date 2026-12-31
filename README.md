@@ -2,7 +2,7 @@
 
 **DriftGuard** is a self-hostable control plane and verification layer for **phased, zero-downtime language and runtime migrations** (for example, migrating services or hot paths from Python or Node.js to Rust). Instead of relying solely on aggregate HTTP metrics or ad-hoc SQL checks, it correlates mirrored request/response pairs with database mutation fingerprints on a shared `trace_key`, computes deterministic semantic diffs, and evaluates sliding-window `PASS`, `HOLD`, and `ROLLBACK` cutover gates with immutable audit logs.
 
-[![Status](https://img.shields.io/badge/Status-Phase%201%20(1.1%20%2B%201.2)%20Complete-yellow)](docs/roadmap.md)
+[![Status](https://img.shields.io/badge/Status-v0.1.0%20%28Phase%201%20Complete%29-brightgreen)](docs/roadmap.md)
 [![Contracts](https://img.shields.io/badge/%40driftguard%2Fcontracts-TypeScript%20%28Zero%20Runtime%20Deps%29-3178C6?logo=typescript&logoColor=white)](packages/contracts/src/index.ts)
 [![Diff](https://img.shields.io/badge/%40driftguard%2Fdiff-Semantic%20Diff%20%26%20Replay%20CLI-3178C6?logo=typescript&logoColor=white)](packages/diff/src/index.ts)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2013%2B-4169E1?logo=postgresql&logoColor=white)](db/migrations/0001_initial_schema.sql)
@@ -16,7 +16,7 @@
 ---
 
 > [!NOTE]
-> **Project Status (Phase 1 — Sub-Phases 1.1 + 1.2 Implemented):** DriftGuard now includes the **Phase 1.1 PostgreSQL schema migration, rollback/seed scripts, `@driftguard/contracts` package (zero runtime dependencies), fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 verification helpers, Draft 2020-12 JSON Schema, and 43 contract/schema tests**, plus the **Phase 1.2 `@driftguard/diff` deterministic semantic diff engine, `driftguard-replay` CLI, 18 core replay fixtures, and 41 passing diff/replay tests (1 Windows symlink skip)**. The `v0.1.0` tag on `main` awaits release PR merge. The shadow proxy (2.x), NestJS API server (3.x), Next.js console (4.1), and benchmark demo harness (4.2) have not been built yet.
+> **Project Status (`v0.1.0` — Phase 1 Complete):** DriftGuard now includes the **Phase 1.1 PostgreSQL schema migration, rollback/seed scripts, `@driftguard/contracts` package (zero runtime dependencies), fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 verification helpers, Draft 2020-12 JSON Schema, and 43 contract/schema tests**, plus the **Phase 1.2 `@driftguard/diff` deterministic semantic diff engine, `driftguard-replay` CLI, 18 core replay fixtures, and 41 passing diff/replay tests (1 Windows symlink skip)**. The shadow proxy (2.x), NestJS API server (3.x), Next.js console (4.1), and benchmark demo harness (4.2) have not been built yet.
 
 ---
 
@@ -304,7 +304,7 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 Tracked in detail in [`docs/roadmap.md`](docs/roadmap.md) and [`CHANGELOG.md`](CHANGELOG.md):
 
 - [x] **Pre-Phase Foundation** — Engineering standards, ADR template, `docs/git-workflow.md` ([ADR-0001](docs/adr/0001-git-workflow-and-versioning.md)), `.gitignore`, `.github/pull_request_template.md`, `CHANGELOG.md`.
-- [ ] **`v0.1.0` — Phase 1: Contracts, Schema & Replay Harness** *(Sub-Phases 1.1 + 1.2 implemented; `v0.1.0` tag awaits merge to `main`)*
+- [x] **`v0.1.0` — Phase 1: Contracts, Schema & Replay Harness**
   - [x] Sub-Phase 1.1: Data, Ingestion & Redaction Contracts ([ADR-0002](docs/adr/0002-data-schema-ingestion-and-redaction-contracts.md))
   - [x] Sub-Phase 1.2: Semantic Diff & Deterministic Replay Engine ([ADR-0003](docs/adr/0003-semantic-diff-and-replay-engine.md))
 - [ ] **`v0.2.0` — Phase 2: Shadow Proxy & Side-Effect Guard (Data Plane)**
