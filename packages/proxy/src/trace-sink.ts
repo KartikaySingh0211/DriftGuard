@@ -95,6 +95,9 @@ function toIngestionTracePayload(event: TraceSinkEvent): IngestionTracePayload {
   if (candidate !== undefined) {
     payload.candidate = candidate;
   }
+  if (event.idempotencyKey !== undefined) {
+    payload.idempotencyKey = event.idempotencyKey;
+  }
   return payload;
 }
 

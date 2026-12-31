@@ -3,7 +3,7 @@
 ## Purpose
 Operational guide for deploying, configuring, tuning, benchmarking, and troubleshooting the DriftGuard non-blocking shadow/canary reverse proxy (`@driftguard/proxy`, CLI binary `driftguard-proxy`).
 
-For design rationale and trade-offs, see [ADR-0004](../adr/0004-non-blocking-shadow-proxy-architecture.md). For Admin API schemas and error envelopes, see [`docs/api-contracts.md`](../api-contracts.md).
+For design rationale and trade-offs, see [ADR-0004](../adr/0004-non-blocking-shadow-proxy-architecture.md) and [ADR-0005](../adr/0005-write-path-isolation-and-row-fingerprint-emitter.md). For Admin API schemas and error envelopes, see [`docs/api-contracts.md`](../api-contracts.md).
 
 ---
 
@@ -87,7 +87,7 @@ Exit codes: `0` (clean shutdown or `--help`), `1` (graceful shutdown error), `2`
 
 Verify every item before exposing the proxy to production traffic:
 
-- [ ] **Safe routing defaults:** Start with `shadowPercent: 0`, `canaryPercent: 0`, `allowNonIdempotentShadow: false`, `allowLiveWrites: false`, and `sideEffectMode: "isolated"`. Ramp shadow traffic gradually via `PUT /policy`.
+- [ ] **Safe routing defaults:** Start with `shadowPercent: 0`, `canaryPercent: 0`, `allowNonIdempotentShadow: false`, `allowLiveWrites: false`, and `sideEffectMode: "isolated"`. Note that `allowNonIdempotentShadow: true` cannot be combined with `sideEffectMode: "live_canary"` (rejected at startup with `ProxyConfigError`), and HTTP method-override headers (`X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`) are **unconditionally** blocked from shadowing (`baseline_only`) even when `allowNonIdempotentShadow: true`. Ramp shadow traffic gradually via `PUT /policy`.
 - [ ] **Admin server isolation & auth:**
   - Keep `adminHost` bound to `127.0.0.1` whenever possible and never expose the admin port through public ingress.
   - Set `DRIFTGUARD_ADMIN_TOKEN` (`>= 16` random characters) on **all** non-loopback deployments (enforced by startup fail-closed check) and on shared multi-user/sidecar hosts where loopback is accessible to sibling processes.
@@ -123,7 +123,7 @@ All exported metrics are low-cardinality aggregate counters/gauges only — zero
 ```bash
 curl -fsS -H "Authorization: Bearer $DRIFTGUARD_ADMIN_TOKEN" http://127.0.0.1:9090/policy
 ```
-Returns both mutable runtime policy fields and immutable startup guardrails (`baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, queue/body caps, `trustProxy`).
+Returns both mutable runtime policy fields and immutable startup guardrails (`baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, queue/body caps, `idempotencyMaxEntries`, `idempotencyTtlMs`, `trustProxy`).
 
 ### Update Policy — `PUT /policy`
 Only the following **5 mutable fields** are accepted (body must be `application/json`, `<= 16,384` bytes, non-empty, no prototype-pollution keys):
@@ -136,7 +136,7 @@ Only the following **5 mutable fields** are accepted (body must be `application/
 | `dropPolicy` | `"drop_newest"` \| `"drop_oldest"` | Applied atomically to `ShadowQueue`. |
 | `maxQueueWaitMs` | Integer `1..60000` | Stale-item shedding threshold in queue. |
 
-All other keys (`baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, queue sizes, body byte caps, `trustProxy`, etc.) are **immutable** and rejected with `400 INVALID_PAYLOAD`.
+All other keys (`baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, queue sizes, body byte caps, `idempotencyMaxEntries`, `idempotencyTtlMs`, `trustProxy`, etc.) are **immutable** and rejected with `400 INVALID_PAYLOAD`.
 
 ```bash
 curl -fsS -X PUT http://127.0.0.1:9090/policy \
@@ -168,6 +168,8 @@ All numeric bounds are validated strictly at startup in `packages/proxy/src/conf
 | `dropPolicy` | `drop_newest` | `drop_newest` \| `drop_oldest` | Keep `drop_newest` for steady-state protection; use `drop_oldest` only when preferring freshest samples during bursts. |
 | `maxShadowRequestBytes` | `65536` (64 KiB) | `0..10485760` bytes | Requests exceeding this size still stream to baseline normally but skip shadow capture (`skippedOversized`). |
 | `maxCandidateResponseBytes` | `65536` (64 KiB) | `0..10485760` bytes | Candidate shadow responses exceeding this byte count are aborted immediately (`skippedOversized`). JSON preview capture is also capped by `MAX_BODY_PREVIEW_BYTES` (`65536`). |
+| `idempotencyMaxEntries` | `10000` | `1..1000000` entries | *(Immutable)* Max active HMAC-SHA256 idempotency reservations held in `IdempotencyGuard`. When full with unexpired keys, new non-idempotent shadow writes fail closed (`idempotency_cache_full`). |
+| `idempotencyTtlMs` | `300000` (5 min) | `1000..3600000` ms | *(Immutable)* Retention TTL for each idempotency reservation before amortized `O(1)` expiry. Note: single-instance memory only — does not deduplicate across replicas. |
 | `maxSocketsPerUpstream` | `128` | `1..4096` | Applied independently to **separate** baseline and candidate `http.Agent`/`https.Agent` keep-alive pools so candidate sockets can never starve baseline. |
 | `maxFreeSocketsPerUpstream` | `32` | `0..maxSocketsPerUpstream` | Idle keep-alive sockets retained per upstream pool. |
 | `maxSinkQueueSize` | `500` | `1..100000` items | Max buffered redacted trace events waiting for `BoundedTraceSink` export. |
@@ -215,7 +217,14 @@ Note: `fault-injection.mjs` runs the baseline stub, candidate fault-injecting st
 | `droppedConcurrency` rising | External/caller concurrency limit drop counter incremented. | Check `shadow.inFlight` vs `maxInFlightShadow`. |
 | `timedOut` rising | Candidate did not finish within `candidateTimeoutMs` (hang or slow-drip). | Check candidate logs/GC/DB locks. Keep `candidateTimeoutMs` tight so sockets release quickly; drop `shadowPercent` to `0` if candidate is unhealthy. |
 | `failed` rising | Candidate reset socket (`ECONNRESET`/`EPIPE`), aborted, returned oversized body, or proxy shut down. | Compare with `skippedOversized` and candidate crash logs; verify `candidateUrl` reachability. |
-| `skippedNonIdempotent` rising | Non-idempotent requests (`POST`/`PUT`/`PATCH`/`DELETE`) matched shadow/canary bucket while `allowNonIdempotentShadow: false` and `allowLiveWrites: false`. | **Expected safe default.** Only adjust in Phase 2.2+ once isolated/dry-run write guards are active. |
+| `skippedNonIdempotent` rising | Non-idempotent requests (`POST`/`PUT`/`PATCH`/`DELETE`) matched shadow/canary bucket while `allowNonIdempotentShadow: false` and `allowLiveWrites: false` (or `sideEffectMode` is not `isolated`/`dry_run`/`mocked`). | **Expected safe default.** Enable `allowNonIdempotentShadow: true` with non-live `sideEffectMode` (`isolated`/`dry_run`/`mocked`) only when candidate honors isolation headers and clients send valid `Idempotency-Key` headers. |
+| `skippedDuplicateWrite` (`reason="duplicate_write"`) rising | Non-idempotent shadow write matched an active `(migrationId, method, pathname, idempotencyKey)` HMAC reservation within `idempotencyTtlMs`. | Expected duplicate-write protection. Reservations are locked once transmission starts (even on timeout/reset) until TTL expires. |
+| `skippedMissingIdempotencyKey` (`reason="missing_idempotency_key"`) rising | Non-idempotent shadow write had neither `Idempotency-Key` nor `X-Idempotency-Key` while `allowNonIdempotentShadow: true`. | Ensure callers send a unique `Idempotency-Key` (or `X-Idempotency-Key`) matching `^[A-Za-z0-9._:-]{1,128}$`. |
+| `skippedInvalidIdempotencyKey` (`reason="invalid_idempotency_key"`) rising | Idempotency key was empty, contained whitespace/control characters, failed `IDEMPOTENCY_KEY_PATTERN`, or `req.rawHeaders` was malformed. | Fix upstream clients to emit strict unpadded ASCII keys (`^[A-Za-z0-9._:-]{1,128}$`) without trimming reliance. |
+| `skippedConflictingIdempotencyKey` (`reason="conflicting_idempotency_key"`) rising | Duplicate `Idempotency-Key`, duplicate `X-Idempotency-Key`, or differing values between the two headers in `req.rawHeaders`. | Fix clients/proxies sending duplicate or mismatched idempotency headers; proxy intentionally fails closed. |
+| `skippedIdempotencyCacheFull` (`reason="idempotency_cache_full"`) rising | `IdempotencyGuard` reached `idempotencyMaxEntries` with no expired slots available. | Raise `idempotencyMaxEntries` or shorten `idempotencyTtlMs` carefully (requires restart; unexpired keys are never evicted). |
+| `skippedMethodOverride` (`reason="method_override"`) rising | Request carried `X-HTTP-Method-Override`, `X-Method-Override`, or `X-HTTP-Method` (mutually exclusive with `non_idempotent`). | Expected unconditional fail-closed block (applies even when `allowNonIdempotentShadow: true`). Audit callers using method-override headers. |
+| `shadowIsolatedWrites` rising | Non-idempotent shadow write requests transmitted to candidate with candidate-only isolation headers (`x-driftguard-side-effect-mode`, optional `x-driftguard-dry-run: true`, `x-driftguard-idempotency-key`). | Normal when `allowNonIdempotentShadow: true`; verify candidate handles these headers strictly in isolated/dry-run/mocked mode. |
 | `skippedOversized` rising | Request body exceeded `maxShadowRequestBytes` or candidate shadow response exceeded `maxCandidateResponseBytes`. | Expected protection against memory spikes. Raise caps cautiously only if those JSON routes genuinely require diffing and fit within `maxShadowQueueBytes` (note `MAX_BODY_PREVIEW_BYTES = 65536` still caps previews). |
 | `skippedEncoding` rising | Candidate sent compressed `content-encoding` (e.g., `gzip`, `br`, `deflate`). | Proxy intentionally skips preview decompression. Disable compression between proxy and candidate for internal shadow hops if JSON body diffing is needed. |
 | `sink.dropped` rising | `BoundedTraceSink` queue hit `maxSinkQueueSize`/`maxSinkQueueBytes`, single event exceeded `~2 MiB`, event lacked `redactionApplied: true`, or proxy is shutting down. | Check ingest latency and `sink.exportErrors`; confirm control plane is healthy and reachable. |

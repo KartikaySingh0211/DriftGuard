@@ -35,4 +35,19 @@ export { createStructuredLogger } from "./logger.js";
 export { ProxyMetrics, formatPrometheusMetrics } from "./metrics.js";
 export { ShadowQueue } from "./shadow-queue.js";
 export { BoundedTraceSink } from "./trace-sink.js";
+export {
+  IdempotencyGuard,
+  MAX_IDEMPOTENCY_MAX_ENTRIES,
+  MAX_IDEMPOTENCY_TTL_MS,
+  MIN_IDEMPOTENCY_MAX_ENTRIES,
+  MIN_IDEMPOTENCY_TTL_MS,
+  extractIdempotencyKey,
+  hasMethodOverrideHeader,
+  type IdempotencyGuardOptions,
+  type IdempotencyGuardSnapshot,
+  type IdempotencyKeyResult,
+  type IdempotencyReservationToken,
+  type IdempotencyReserveResult,
+  type IdempotencyTuple,
+} from "./write-guard.js";
 export { createProxy } from "./proxy.js";

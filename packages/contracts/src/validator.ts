@@ -275,7 +275,7 @@ function scanPayloadSafety(root: unknown): SafetyScanResult {
  * Strict ISO-8601 timestamp validator with timezone and calendar round-trip verification.
  * Rejects rollover dates such as `2026-02-29T00:00:00Z`, `2026-02-31T00:00:00Z`, and `2026-04-31T00:00:00Z`.
  */
-function isValidIsoTimestamp(value: unknown): value is string {
+export function isValidIsoTimestamp(value: unknown): value is string {
   if (typeof value !== "string") {
     return false;
   }

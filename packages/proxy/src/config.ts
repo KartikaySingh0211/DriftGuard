@@ -33,6 +33,12 @@ import {
   type RuntimePolicy,
   type ValidatedUpstream,
 } from "./types.js";
+import {
+  MAX_IDEMPOTENCY_MAX_ENTRIES,
+  MAX_IDEMPOTENCY_TTL_MS,
+  MIN_IDEMPOTENCY_MAX_ENTRIES,
+  MIN_IDEMPOTENCY_TTL_MS,
+} from "./write-guard.js";
 
 const DROP_POLICIES: ReadonlySet<string> = new Set([
   "drop_newest",
@@ -68,6 +74,8 @@ export const DEFAULT_CONFIG = {
   maxInFlightShadow: 64,
   maxShadowRequestBytes: 64 * 1024,
   maxCandidateResponseBytes: 64 * 1024,
+  idempotencyMaxEntries: 10_000,
+  idempotencyTtlMs: 300_000,
   maxSinkQueueSize: 500,
   maxSinkQueueBytes: 8 * 1024 * 1024,
   sinkBatchSize: 50,
@@ -383,6 +391,12 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
     throw new ProxyConfigError("sideEffectMode must be a valid SideEffectMode");
   }
 
+  if (allowNonIdempotentShadow && sideEffectMode === "live_canary") {
+    throw new ProxyConfigError(
+      'allowNonIdempotentShadow: true cannot be combined with sideEffectMode "live_canary"',
+    );
+  }
+
   if (sideEffectMode === "live_canary") {
     if (shadowPercent > 0) {
       throw new ProxyConfigError(
@@ -459,6 +473,26 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
           "maxCandidateResponseBytes",
           0,
           10 * 1024 * 1024,
+        );
+
+  const idempotencyMaxEntries =
+    rawConfig.idempotencyMaxEntries === undefined
+      ? DEFAULT_CONFIG.idempotencyMaxEntries
+      : assertIntegerInRange(
+          rawConfig.idempotencyMaxEntries,
+          "idempotencyMaxEntries",
+          MIN_IDEMPOTENCY_MAX_ENTRIES,
+          MAX_IDEMPOTENCY_MAX_ENTRIES,
+        );
+
+  const idempotencyTtlMs =
+    rawConfig.idempotencyTtlMs === undefined
+      ? DEFAULT_CONFIG.idempotencyTtlMs
+      : assertIntegerInRange(
+          rawConfig.idempotencyTtlMs,
+          "idempotencyTtlMs",
+          MIN_IDEMPOTENCY_TTL_MS,
+          MAX_IDEMPOTENCY_TTL_MS,
         );
 
   const maxSinkQueueSize =
@@ -623,6 +657,8 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
     maxInFlightShadow,
     maxShadowRequestBytes,
     maxCandidateResponseBytes,
+    idempotencyMaxEntries,
+    idempotencyTtlMs,
     maxSinkQueueSize,
     maxSinkQueueBytes,
     sinkBatchSize,

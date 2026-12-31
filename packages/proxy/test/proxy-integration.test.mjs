@@ -201,6 +201,7 @@ describe("DriftGuard proxy integration", () => {
       headers: {
         "content-type": "application/octet-stream",
         "content-length": String(largePayload.byteLength),
+        "idempotency-key": "idem-upload-oversized-001",
       },
       body: largePayload,
     });
@@ -757,7 +758,7 @@ describe("DriftGuard proxy integration", () => {
     // Only allowed label keys are class= and reason=
     const labelMatches = [...prom.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
     for (const labelSet of labelMatches) {
-      assert.match(labelSet, /^(?:class="(?:2xx|3xx|4xx|5xx|other)"|reason="(?:drop_newest|drop_oldest|stale|concurrency|non_idempotent|oversized|encoding)")$/);
+      assert.match(labelSet, /^(?:class="(?:2xx|3xx|4xx|5xx|other)"|reason="(?:drop_newest|drop_oldest|stale|concurrency|non_idempotent|oversized|encoding|duplicate_write|missing_idempotency_key|invalid_idempotency_key|conflicting_idempotency_key|idempotency_cache_full|method_override)")$/);
     }
   });
 
@@ -952,6 +953,7 @@ describe("DriftGuard proxy integration", () => {
       headers: {
         "content-type": "application/octet-stream",
         "content-length": String(payload.byteLength),
+        "idempotency-key": "idem-declared-oversized-001",
       },
       body: payload,
     });

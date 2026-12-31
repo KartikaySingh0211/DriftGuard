@@ -18,6 +18,7 @@ export {
 export {
   buildHmacCanonicalString,
   computeHmacSignature,
+  isValidIsoTimestamp,
   parseAuthMode,
   validateContentTypeAndSize,
   validateIngestionBatch,

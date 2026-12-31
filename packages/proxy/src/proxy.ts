@@ -52,6 +52,12 @@ import { createStructuredLogger } from "./logger.js";
 import { ProxyMetrics, formatPrometheusMetrics } from "./metrics.js";
 import { ShadowQueue, type ShadowTaskStatus } from "./shadow-queue.js";
 import { BoundedTraceSink } from "./trace-sink.js";
+import {
+  IdempotencyGuard,
+  extractIdempotencyKey,
+  hasMethodOverrideHeader,
+  type IdempotencyReservationToken,
+} from "./write-guard.js";
 import type {
   FaultCode,
   NormalizedProxyConfig,
@@ -68,6 +74,24 @@ import type {
 } from "./types.js";
 
 const VALID_HTTP_METHODS: ReadonlySet<string> = new Set<string>(HTTP_METHODS);
+const ISOLATED_SHADOW_MODES: ReadonlySet<SideEffectMode> = new Set<SideEffectMode>([
+  "isolated",
+  "dry_run",
+  "mocked",
+]);
+
+interface ActiveWriteGuard {
+  readonly idempotencyKey: string;
+  readonly reservationToken: IdempotencyReservationToken;
+  readonly sideEffectMode: SideEffectMode;
+}
+
+interface ShadowWriteGuardCallbacks {
+  readonly sideEffectMode: SideEffectMode;
+  readonly idempotencyKey: string;
+  readonly markTransmitted: () => void;
+  readonly releaseBeforeTransmit: () => void;
+}
 
 function createUpstreamAgent(
   upstream: ValidatedUpstream,
@@ -380,6 +404,7 @@ function buildTraceEvent(params: {
   routePattern: string;
   httpMethod: HttpMethod;
   mode: "shadow" | "canary";
+  idempotencyKey?: string | undefined;
   sideEffectMode: SideEffectMode;
   capturedAt: string;
   rawHeaders: http.IncomingHttpHeaders;
@@ -407,6 +432,9 @@ function buildTraceEvent(params: {
     redactionVersion: REDACTION_VERSION,
     redactedFieldCount,
   };
+  if (params.idempotencyKey !== undefined) {
+    event.idempotencyKey = params.idempotencyKey;
+  }
   if (params.baseline !== undefined) {
     event.baseline = params.baseline;
   }
@@ -459,6 +487,11 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     ingestHmacSecret: config.ingestHmacSecret,
   });
 
+  const idempotencyGuard = new IdempotencyGuard({
+    maxEntries: config.idempotencyMaxEntries,
+    ttlMs: config.idempotencyTtlMs,
+  });
+
   const baselineAgent = createUpstreamAgent(
     config.baseline,
     config.maxSocketsPerUpstream,
@@ -495,6 +528,8 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       maxInFlightShadow: config.maxInFlightShadow,
       maxShadowRequestBytes: config.maxShadowRequestBytes,
       maxCandidateResponseBytes: config.maxCandidateResponseBytes,
+      idempotencyMaxEntries: config.idempotencyMaxEntries,
+      idempotencyTtlMs: config.idempotencyTtlMs,
       trustProxy: config.trustProxy,
     });
   }
@@ -518,6 +553,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     routePattern: string,
     timeoutMs: number,
     queueSignal: AbortSignal,
+    writeGuard: ShadowWriteGuardCallbacks | undefined,
     onDone: (result: {
       status: ShadowTaskStatus;
       side?: TraceSinkSide | undefined;
@@ -526,6 +562,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }) => void,
   ): Promise<ShadowTaskStatus> {
     if (shuttingDown || queueSignal.aborted) {
+      writeGuard?.releaseBeforeTransmit();
       onDone({ status: "failed", redactedFields: 0, faultCode: "ABORTED" });
       return Promise.resolve("failed");
     }
@@ -538,6 +575,22 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     const headers: Record<string, string | string[]> = { ...inbound.headers };
     headers["host"] = config.candidate.host;
     headers["x-driftguard-trace-key"] = traceKey;
+    delete headers["x-driftguard-side-effect-mode"];
+    delete headers["x-driftguard-dry-run"];
+    delete headers["x-driftguard-idempotency-key"];
+    if (writeGuard !== undefined) {
+      // Hard invariant assertion: isolated shadow writes must never execute under live_canary.
+      if (!ISOLATED_SHADOW_MODES.has(writeGuard.sideEffectMode)) {
+        writeGuard.releaseBeforeTransmit();
+        onDone({ status: "failed", redactedFields: 0, faultCode: "ABORTED" });
+        return Promise.resolve("failed");
+      }
+      headers["x-driftguard-side-effect-mode"] = writeGuard.sideEffectMode;
+      if (writeGuard.sideEffectMode === "dry_run") {
+        headers["x-driftguard-dry-run"] = "true";
+      }
+      headers["x-driftguard-idempotency-key"] = writeGuard.idempotencyKey;
+    }
     if (shadowBody !== null) {
       headers["content-length"] = String(shadowBody.byteLength);
     } else {
@@ -602,6 +655,12 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       timer.unref();
 
       try {
+        if (writeGuard !== undefined) {
+          // Conservative at-most-once: once we initiate candidate request transmission,
+          // keep the idempotency reservation until TTL expires even on timeout/reset.
+          writeGuard.markTransmitted();
+          metrics.recordShadowIsolatedWrite();
+        }
         candReq = requestFn(
           {
             protocol: config.candidate.protocol,
@@ -961,6 +1020,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     traceKey: string,
     routePattern: string,
     shadowSelected: boolean,
+    writeGuard: ActiveWriteGuard | undefined,
     policy: RuntimePolicy,
     startMs: number,
     capturedAt: string,
@@ -975,11 +1035,26 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     let baselineSettled = false;
     let shadowSettled = !shadowSelected;
     let traceEmitted = false;
+    let shadowEnqueued = false;
+    let shadowTransmitted = false;
+    let reservationReleased = false;
     let baselineSide: TraceSinkSide | undefined;
     let baselineRedactedFields = 0;
     let candidateSide: TraceSinkSide | undefined;
     let candidateRedactedFields = 0;
     let shadowFaultCode: FaultCode | undefined;
+
+    const releaseReservationOnce = (): void => {
+      if (writeGuard === undefined || shadowTransmitted || reservationReleased) {
+        return;
+      }
+      reservationReleased = true;
+      idempotencyGuard.release(writeGuard.reservationToken);
+    };
+
+    const markShadowTransmitted = (): void => {
+      shadowTransmitted = true;
+    };
 
     const maybeEmitTrace = (): void => {
       if (!shadowSelected || traceEmitted || !baselineSettled || !shadowSettled) {
@@ -999,6 +1074,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
           routePattern,
           httpMethod: ingestionMethod,
           mode: "shadow",
+          idempotencyKey: writeGuard?.idempotencyKey,
           sideEffectMode,
           capturedAt,
           rawHeaders: req.headers,
@@ -1038,6 +1114,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       inbound.contentLength > config.maxShadowRequestBytes
     ) {
       shadowCaptureAborted = true;
+      releaseReservationOnce();
       shadowQueue.recordSkip("oversized");
       markShadowDone("OVERSIZED");
     }
@@ -1076,6 +1153,9 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       if (!shadowCaptureAborted) {
         shadowCaptureAborted = true;
         releaseShadowCapture();
+        if (!shadowEnqueued) {
+          releaseReservationOnce();
+        }
         markShadowDone(faultCode);
       }
       sendErrorAndCloseIfMidUpload(req, res, httpStatus, {
@@ -1106,6 +1186,9 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       if (!req.readableEnded && !shadowCaptureAborted) {
         shadowCaptureAborted = true;
         releaseShadowCapture();
+        if (!shadowEnqueued) {
+          releaseReservationOnce();
+        }
         markShadowDone("ABORTED");
       }
     });
@@ -1117,6 +1200,9 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
         if (!shadowCaptureAborted) {
           shadowCaptureAborted = true;
           releaseShadowCapture();
+          if (!shadowEnqueued) {
+            releaseReservationOnce();
+          }
           markShadowDone("ABORTED");
         }
         baselineSettled = true;
@@ -1243,6 +1329,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
           if (nextReqBytes > config.maxShadowRequestBytes) {
             shadowCaptureAborted = true;
             releaseShadowCapture();
+            releaseReservationOnce();
             shadowQueue.recordSkip("oversized");
             markShadowDone("OVERSIZED");
           } else if (
@@ -1252,6 +1339,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
           ) {
             shadowCaptureAborted = true;
             releaseShadowCapture();
+            releaseReservationOnce();
             shadowQueue.recordDropNewest();
             markShadowDone("QUEUE_FULL");
           } else {
@@ -1286,10 +1374,12 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
             shadowReqChunks.length > 0 ? Buffer.concat(shadowReqChunks) : null;
           const enqueueBytes = shadowBody === null ? 0 : shadowBody.byteLength;
           releaseShadowCapture();
+          shadowEnqueued = true;
 
           const enqueueResult = shadowQueue.enqueue({
             byteSize: enqueueBytes,
             onDrop: (faultCode) => {
+              releaseReservationOnce();
               markShadowDone(faultCode);
             },
             run: (signal) =>
@@ -1300,6 +1390,14 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
                 routePattern,
                 policy.candidateTimeoutMs,
                 signal,
+                writeGuard === undefined
+                  ? undefined
+                  : {
+                      sideEffectMode: writeGuard.sideEffectMode,
+                      idempotencyKey: writeGuard.idempotencyKey,
+                      markTransmitted: markShadowTransmitted,
+                      releaseBeforeTransmit: releaseReservationOnce,
+                    },
                 (outcome) => {
                   candidateSide = outcome.side;
                   candidateRedactedFields = outcome.redactedFields;
@@ -1308,6 +1406,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
               ),
           });
           if (!enqueueResult.accepted) {
+            releaseReservationOnce();
             markShadowDone(enqueueResult.faultCode);
           }
         }
@@ -1317,12 +1416,18 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
         if (!shadowCaptureAborted) {
           shadowCaptureAborted = true;
           releaseShadowCapture();
+          if (!shadowEnqueued) {
+            releaseReservationOnce();
+          }
           markShadowDone("RESET");
         }
         failBaseline(502, "UPSTREAM_ERROR", "RESET");
       });
     } catch (err) {
       releaseShadowCapture();
+      if (!shadowEnqueued) {
+        releaseReservationOnce();
+      }
       markShadowDone("UPSTREAM_ERROR");
       failBaseline(502, "UPSTREAM_ERROR", faultCodeFromError(err));
     }
@@ -1386,11 +1491,21 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       policy.shadowPercent,
       policy.canaryPercent,
     );
+    const methodOverride = hasMethodOverrideHeader(req.rawHeaders);
     const idempotent = isIdempotentMethod(inbound.method);
 
-    // Enforce non-idempotent write-path safety invariants.
+    // Enforce non-idempotent & method-override write-path safety invariants.
+    // Skip labels are strictly mutually exclusive per request.
     let finalRoute: RouteDecision = initialBucket;
-    if (!idempotent) {
+    let writeGuard: ActiveWriteGuard | undefined;
+    if (methodOverride) {
+      // Unconditionally fail closed on method-override headers even if
+      // allowNonIdempotentShadow is true (prevents GET+override bypassing DELETE dedup).
+      if (initialBucket !== "baseline_only") {
+        metrics.recordSkippedMethodOverride();
+      }
+      finalRoute = "baseline_only";
+    } else if (!idempotent) {
       if (
         initialBucket === "canary" &&
         config.allowLiveWrites &&
@@ -1399,9 +1514,42 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
         finalRoute = "canary";
       } else if (
         initialBucket === "shadow" &&
-        config.allowNonIdempotentShadow
+        config.allowNonIdempotentShadow &&
+        ISOLATED_SHADOW_MODES.has(config.sideEffectMode)
       ) {
-        finalRoute = "shadow";
+        const idemResult = extractIdempotencyKey(req.rawHeaders);
+        if (!idemResult.ok) {
+          if (idemResult.reason === "CONFLICTING_IDEMPOTENCY_KEY") {
+            metrics.recordSkippedConflictingIdempotencyKey();
+          } else {
+            metrics.recordSkippedInvalidIdempotencyKey();
+          }
+          finalRoute = "baseline_only";
+        } else if (idemResult.key === null) {
+          metrics.recordSkippedMissingIdempotencyKey();
+          finalRoute = "baseline_only";
+        } else {
+          const reserveResult = idempotencyGuard.reserve({
+            migrationId: config.migrationId,
+            method: inbound.method,
+            pathname: inbound.targetUrl.pathname,
+            idempotencyKey: idemResult.key,
+          });
+          if (reserveResult.status === "duplicate") {
+            metrics.recordSkippedDuplicateWrite();
+            finalRoute = "baseline_only";
+          } else if (reserveResult.status === "cache_full") {
+            metrics.recordSkippedIdempotencyCacheFull();
+            finalRoute = "baseline_only";
+          } else {
+            writeGuard = {
+              idempotencyKey: idemResult.key,
+              reservationToken: reserveResult.token,
+              sideEffectMode: config.sideEffectMode,
+            };
+            finalRoute = "shadow";
+          }
+        }
       } else {
         if (initialBucket !== "baseline_only") {
           shadowQueue.recordSkip("non_idempotent");
@@ -1432,6 +1580,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       traceKey,
       routePattern,
       finalRoute === "shadow",
+      writeGuard,
       policy,
       startMs,
       capturedAt,
@@ -1474,7 +1623,10 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }
 
     const rawUrl = req.url ?? "";
-    if (CONTROL_CHAR_GLOBAL_PATTERN.test(rawUrl) || !rawUrl.startsWith("/")) {
+    if (
+      rawUrl.search(CONTROL_CHAR_GLOBAL_PATTERN) !== -1 ||
+      !rawUrl.startsWith("/")
+    ) {
       sendSafeJson(res, 400, {
         errorCode: "INVALID_PAYLOAD",
         message: "Invalid admin request path",

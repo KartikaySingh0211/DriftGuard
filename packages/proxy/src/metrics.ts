@@ -40,6 +40,13 @@ export class ProxyMetrics {
   private readonly canaryResponses = createStatusCounts();
   private policyUpdatesTotal = 0;
   private adminAuthFailuresTotal = 0;
+  private skippedDuplicateWrite = 0;
+  private skippedMissingIdempotencyKey = 0;
+  private skippedInvalidIdempotencyKey = 0;
+  private skippedConflictingIdempotencyKey = 0;
+  private skippedIdempotencyCacheFull = 0;
+  private skippedMethodOverride = 0;
+  private shadowIsolatedWrites = 0;
 
   public recordRequest(): void {
     this.requestsTotal += 1;
@@ -90,6 +97,34 @@ export class ProxyMetrics {
     this.adminAuthFailuresTotal += 1;
   }
 
+  public recordSkippedDuplicateWrite(): void {
+    this.skippedDuplicateWrite += 1;
+  }
+
+  public recordSkippedMissingIdempotencyKey(): void {
+    this.skippedMissingIdempotencyKey += 1;
+  }
+
+  public recordSkippedInvalidIdempotencyKey(): void {
+    this.skippedInvalidIdempotencyKey += 1;
+  }
+
+  public recordSkippedConflictingIdempotencyKey(): void {
+    this.skippedConflictingIdempotencyKey += 1;
+  }
+
+  public recordSkippedIdempotencyCacheFull(): void {
+    this.skippedIdempotencyCacheFull += 1;
+  }
+
+  public recordSkippedMethodOverride(): void {
+    this.skippedMethodOverride += 1;
+  }
+
+  public recordShadowIsolatedWrite(): void {
+    this.shadowIsolatedWrites += 1;
+  }
+
   public snapshot(
     shuttingDown: boolean,
     shadow: ShadowQueueSnapshot,
@@ -112,6 +147,13 @@ export class ProxyMetrics {
       canaryResponses: { ...this.canaryResponses },
       policyUpdatesTotal: this.policyUpdatesTotal,
       adminAuthFailuresTotal: this.adminAuthFailuresTotal,
+      skippedDuplicateWrite: this.skippedDuplicateWrite,
+      skippedMissingIdempotencyKey: this.skippedMissingIdempotencyKey,
+      skippedInvalidIdempotencyKey: this.skippedInvalidIdempotencyKey,
+      skippedConflictingIdempotencyKey: this.skippedConflictingIdempotencyKey,
+      skippedIdempotencyCacheFull: this.skippedIdempotencyCacheFull,
+      skippedMethodOverride: this.skippedMethodOverride,
+      shadowIsolatedWrites: this.shadowIsolatedWrites,
       shadow,
       sink,
     };
@@ -196,6 +238,15 @@ export function formatPrometheusMetrics(snapshot: ProxyMetricsSnapshot): string 
     `driftguard_proxy_shadow_skipped_total{reason="non_idempotent"} ${snapshot.shadow.skippedNonIdempotent}`,
     `driftguard_proxy_shadow_skipped_total{reason="oversized"} ${snapshot.shadow.skippedOversized}`,
     `driftguard_proxy_shadow_skipped_total{reason="encoding"} ${snapshot.shadow.skippedEncoding}`,
+    `driftguard_proxy_shadow_skipped_total{reason="duplicate_write"} ${snapshot.skippedDuplicateWrite}`,
+    `driftguard_proxy_shadow_skipped_total{reason="missing_idempotency_key"} ${snapshot.skippedMissingIdempotencyKey}`,
+    `driftguard_proxy_shadow_skipped_total{reason="invalid_idempotency_key"} ${snapshot.skippedInvalidIdempotencyKey}`,
+    `driftguard_proxy_shadow_skipped_total{reason="conflicting_idempotency_key"} ${snapshot.skippedConflictingIdempotencyKey}`,
+    `driftguard_proxy_shadow_skipped_total{reason="idempotency_cache_full"} ${snapshot.skippedIdempotencyCacheFull}`,
+    `driftguard_proxy_shadow_skipped_total{reason="method_override"} ${snapshot.skippedMethodOverride}`,
+    "# HELP driftguard_proxy_shadow_isolated_writes_total Total non-idempotent shadow write requests transmitted to candidate under write-path isolation.",
+    "# TYPE driftguard_proxy_shadow_isolated_writes_total counter",
+    `driftguard_proxy_shadow_isolated_writes_total ${snapshot.shadowIsolatedWrites}`,
     "# HELP driftguard_proxy_shadow_queue_depth Current shadow queue item depth.",
     "# TYPE driftguard_proxy_shadow_queue_depth gauge",
     `driftguard_proxy_shadow_queue_depth ${snapshot.shadow.currentDepth}`,

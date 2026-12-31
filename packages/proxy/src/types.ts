@@ -73,6 +73,7 @@ export interface TraceSinkEvent {
   routePattern: string;
   httpMethod: HttpMethod;
   mode: TrafficMode;
+  idempotencyKey?: string | null | undefined;
   sideEffectMode: SideEffectMode;
   capturedAt: string;
   baseline?: TraceSinkSide | undefined;
@@ -142,6 +143,13 @@ export interface ProxyMetricsSnapshot {
   canaryResponses: StatusClassCounts;
   policyUpdatesTotal: number;
   adminAuthFailuresTotal: number;
+  skippedDuplicateWrite: number;
+  skippedMissingIdempotencyKey: number;
+  skippedInvalidIdempotencyKey: number;
+  skippedConflictingIdempotencyKey: number;
+  skippedIdempotencyCacheFull: number;
+  skippedMethodOverride: number;
+  shadowIsolatedWrites: number;
   shadow: ShadowQueueSnapshot;
   sink: TraceSinkSnapshot;
 }
@@ -165,6 +173,8 @@ export interface PolicySnapshot extends RuntimePolicy {
   readonly maxInFlightShadow: number;
   readonly maxShadowRequestBytes: number;
   readonly maxCandidateResponseBytes: number;
+  readonly idempotencyMaxEntries: number;
+  readonly idempotencyTtlMs: number;
   readonly trustProxy: boolean;
 }
 
@@ -189,6 +199,8 @@ export interface ProxyConfig {
   maxInFlightShadow?: number | undefined;
   maxShadowRequestBytes?: number | undefined;
   maxCandidateResponseBytes?: number | undefined;
+  idempotencyMaxEntries?: number | undefined;
+  idempotencyTtlMs?: number | undefined;
   maxSinkQueueSize?: number | undefined;
   maxSinkQueueBytes?: number | undefined;
   sinkBatchSize?: number | undefined;
@@ -233,6 +245,8 @@ export interface NormalizedProxyConfig {
   readonly maxInFlightShadow: number;
   readonly maxShadowRequestBytes: number;
   readonly maxCandidateResponseBytes: number;
+  readonly idempotencyMaxEntries: number;
+  readonly idempotencyTtlMs: number;
   readonly maxSinkQueueSize: number;
   readonly maxSinkQueueBytes: number;
   readonly sinkBatchSize: number;
