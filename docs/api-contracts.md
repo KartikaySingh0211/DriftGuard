@@ -1,6 +1,6 @@
 # DriftGuard API Contracts
 
-> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The HTTP server runtime and control-plane endpoints (`GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, `GET /v1/migrations/:id/traces` referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) are **planned for Phase 3.1 / 3.2** and are not implemented yet.
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The control-plane HTTP ingestion server and endpoints (`GET /v1/migrations`, `POST /v1/migrations/:id/rollback`, `GET /v1/migrations/:id/traces` referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)) are **planned for Phase 3.1 / 3.2** and are not implemented yet.
 
 Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
 
@@ -326,6 +326,93 @@ Usage: driftguard-replay --fixtures <path> [--format <text|json>] [--out <path>]
 
 - **Exit codes:** `0` (all fixture cases passed or `--help`), `1` (one or more fixture cases failed), `2` (usage, config, policy, schema, I/O, prototype-pollution, or internal error).
 - **Fixture safety caps:** `5 MiB` file size (`5,242,880` bytes), `1,000` cases per fixture set (`MAX_FIXTURE_CASES`), JSON depth `64` (`MAX_FIXTURE_JSON_DEPTH`), JSON nodes `100,000` (`MAX_FIXTURE_JSON_NODES`), fatal UTF-8 decoding, `additionalProperties: false`, unique case IDs (`^[A-Za-z0-9._:-]{1,128}$`), and scrubbed error output with zero raw body/secret leakage.
+
+---
+
+## Proxy Admin API (Separate Listener, Default `127.0.0.1:9090`)
+
+Implemented in [`@driftguard/proxy`](../packages/proxy/src/proxy.ts) (see [ADR-0004](adr/0004-non-blocking-shadow-proxy-architecture.md) and [`docs/runbooks/proxy-deployment-and-tuning.md`](runbooks/proxy-deployment-and-tuning.md)). The admin server runs on an independent `http.Server` listener isolated from public proxy traffic.
+
+### Authentication & Header Rules
+
+- **Bind address:** Default `127.0.0.1:9090` (`adminHost` / `adminPort`). Binding `adminHost` to any non-loopback address without `adminToken` (`>= 16` chars, no control chars) **fails closed at startup**.
+- **Bearer token matching:** When `adminToken` is configured, every admin endpoint requires **exactly one** `Authorization: Bearer <token>` header. Duplicate `Authorization` headers (inspected on `req.rawHeaders`) or malformed/whitespace tokens are rejected with `401 UNAUTHORIZED` and `WWW-Authenticate: Bearer`. Matching hashes both presented and expected tokens with SHA-256 and compares via `crypto.timingSafeEqual` (zero length leak).
+- **Actor audit header:** `PUT /policy` reads optional `X-DriftGuard-Actor`, scrubs secrets/PII and control characters, truncates to `128` chars (default `"admin"`), and emits an NDJSON `policy_updated` audit log line containing `timestamp`, `level`, `event`, `changedFields`, `actor`, and `requestId` (`adm-<uuid>`).
+- **Public proxy outbound header:** Forwarded requests to baseline/candidate always strip any client-supplied `X-DriftGuard-*` headers unconditionally and inject `x-driftguard-trace-key: dg-<uuid>`. Inbound `X-Forwarded-*` and `Forwarded` headers are stripped unless `trustProxy: true`.
+
+### Endpoints
+
+| Method & Path | Response Content-Type | Behavior |
+| :--- | :--- | :--- |
+| `GET /healthz` | `application/json; charset=utf-8` | Returns `200 OK` with `{ status: "ok", shuttingDown, uptimeMs }`. |
+| `GET /metrics` | `text/plain; version=0.0.4; charset=utf-8` (default) or `application/json; charset=utf-8` (when `Accept` includes `application/json`) | Returns low-cardinality aggregate counters/gauges only (`driftguard_proxy_*` in Prometheus format or `ProxyMetricsSnapshot` in JSON). Zero raw URL, route, query, IP, or `traceKey` labels. |
+| `GET /policy` | `application/json; charset=utf-8` | Returns `200 OK` with `PolicySnapshot` (current mutable runtime policy plus immutable startup fields). |
+| `PUT /policy` | `application/json; charset=utf-8` | Atomically updates allowed mutable runtime policy fields, updates `ShadowQueue` runtime limits, emits `policy_updated` audit log, and returns `200 OK` with updated `PolicySnapshot`. |
+
+### `PUT /policy` Mutable vs. Immutable Fields
+
+- **Mutable fields (`ALLOWED_RUNTIME_POLICY_KEYS`):**
+  - `shadowPercent` — integer `0..100`
+  - `canaryPercent` — integer `0..100` (`shadowPercent + canaryPercent <= 100`; `shadowPercent` must stay `0` when `sideEffectMode === "live_canary"`)
+  - `candidateTimeoutMs` — integer `1..30000`
+  - `dropPolicy` — `"drop_newest"` \| `"drop_oldest"`
+  - `maxQueueWaitMs` — integer `1..60000`
+- **Immutable fields (rejected with `400 INVALID_PAYLOAD`):** `baselineOrigin`, `candidateOrigin`, `allowNonIdempotentShadow`, `allowLiveWrites`, `sideEffectMode`, `maxShadowQueueSize`, `maxShadowQueueBytes`, `maxInFlightShadow`, `maxShadowRequestBytes`, `maxCandidateResponseBytes`, `trustProxy`, and any unknown key.
+- **Request body requirements:** `Content-Type` must be `application/json` (otherwise `415 UNSUPPORTED_MEDIA_TYPE`), non-empty valid JSON object (`<= 16,384` bytes; larger bodies fail with `413 PAYLOAD_TOO_LARGE` and close the connection if mid-upload), at least one allowed field, and zero prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
+
+### Admin & Data-Plane Error Responses
+
+Error envelopes follow `{ errorCode, message, requestId }` with `Cache-Control: no-store`. Note that `UPSTREAM_TIMEOUT` and `UPSTREAM_ERROR` are **proxy-emitted** safe error codes on the data-plane listener (distinct from `@driftguard/contracts` ingestion `SafeErrorCode` values).
+
+| HTTP Status | `errorCode` | Listener | Meaning |
+| :--- | :--- | :--- | :--- |
+| `400` | `INVALID_PAYLOAD` | Proxy / Admin | Malformed HTTP request/path, unknown or immutable policy field, empty body, or out-of-range field value. |
+| `400` | `PROTOTYPE_POLLUTION_REJECTED` | Admin | `__proto__`, `constructor`, or `prototype` key detected in `PUT /policy` JSON. |
+| `401` | `UNAUTHORIZED` | Admin | Missing, invalid, or duplicate `Authorization: Bearer` token (`WWW-Authenticate: Bearer`). |
+| `404` | `INVALID_PAYLOAD` | Admin | Admin route not found. |
+| `405` | `INVALID_PAYLOAD` | Admin | HTTP method not allowed for admin route. |
+| `413` | `PAYLOAD_TOO_LARGE` | Admin | `PUT /policy` body exceeds `16,384` bytes. |
+| `415` | `UNSUPPORTED_MEDIA_TYPE` | Admin | `PUT /policy` `Content-Type` is not `application/json`. |
+| `422` | `POLICY_VIOLATION` | Admin | `shadowPercent + canaryPercent > 100`, or `shadowPercent > 0` while `sideEffectMode === "live_canary"`. |
+| `500` | `INTERNAL_ERROR` | Admin | Safe generic failure while applying policy update. |
+| `502` | `UPSTREAM_ERROR` | Proxy *(proxy-emitted)* | Baseline (or canary) upstream reset, refused, or returned an invalid stream error. |
+| `503` | `INTERNAL_ERROR` | Proxy | Proxy is shutting down. |
+| `504` | `UPSTREAM_TIMEOUT` | Proxy *(proxy-emitted)* | Baseline exceeded `baselineTimeoutMs` (or canary exceeded `candidateTimeoutMs`). |
+
+Internal shadow/trace fault taxonomy (`FaultCode` in [`packages/proxy/src/types.ts`](../packages/proxy/src/types.ts)): `TIMEOUT`, `RESET`, `ABORTED`, `OVERSIZED`, `QUEUE_FULL`, `QUEUE_STALE`, `CONCURRENCY_LIMIT`, `UPSTREAM_ERROR`, `BAD_ENCODING`.
+
+### Admin `PUT /policy` Example
+
+```json
+{
+  "shadowPercent": 25,
+  "candidateTimeoutMs": 200,
+  "dropPolicy": "drop_newest"
+}
+```
+
+Response (`200 OK`):
+
+```json
+{
+  "shadowPercent": 25,
+  "canaryPercent": 0,
+  "candidateTimeoutMs": 200,
+  "dropPolicy": "drop_newest",
+  "maxQueueWaitMs": 500,
+  "baselineOrigin": "http://127.0.0.1:3001",
+  "candidateOrigin": "http://127.0.0.1:3002",
+  "allowNonIdempotentShadow": false,
+  "allowLiveWrites": false,
+  "sideEffectMode": "isolated",
+  "maxShadowQueueSize": 1000,
+  "maxShadowQueueBytes": 8388608,
+  "maxInFlightShadow": 64,
+  "maxShadowRequestBytes": 65536,
+  "maxCandidateResponseBytes": 65536,
+  "trustProxy": false
+}
+```
 
 ---
 

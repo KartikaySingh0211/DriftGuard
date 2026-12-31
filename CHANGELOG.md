@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Sub-Phase 2.1 — Non-Blocking Tee & Timeout Isolation:**
+  - `@driftguard/proxy` workspace package ([`packages/proxy/`](./packages/proxy/)) using only Node.js built-ins and `@driftguard/contracts` (zero external runtime dependencies): separate baseline and candidate keep-alive `http.Agent`/`https.Agent` pools, synchronous baseline streaming with drain backpressure, deterministic SHA-256 `% 100` bucketing, safe write-path defaults (`POST`/`PUT`/`PATCH`/`DELETE` baseline-only unless explicitly opted in), and graceful `SIGTERM`/`SIGINT` shutdown.
+  - Item-and-byte-bounded `ShadowQueue` (`maxShadowQueueSize: 1000`, `maxShadowQueueBytes: 8 MiB` shared with `activeShadowCaptureBytes`, `maxInFlightShadow: 64`, `maxQueueWaitMs: 500` ms, `drop_newest` default / optional `drop_oldest`, zero retries), hard candidate timeout via `AbortController` + timer + `destroy()` teardown, and bounded JSON response preview capture (`maxCandidateResponseBytes: 64 KiB`, skipping compressed bodies).
+  - Pre-egress fail-closed redaction (`sanitizeRoutePattern`, `sanitizeHeaders`, `redactJsonValue`) feeding `BoundedTraceSink` (`maxSinkQueueSize: 500`, `maxSinkQueueBytes: 8 MiB`, `2 MiB` dynamic batch split, HMAC-SHA256 signing to `POST /v1/ingest/correlation`, `https:` enforced for non-loopback `ingestUrl`, zero retries).
+  - Hardened inbound/outbound guards: HTTP/0.9 rejection, strict origin-form targets, raw `req.rawHeaders` smuggling inspection (duplicate `Host`, conflicting `Content-Length`, ambiguous `Transfer-Encoding` + `Content-Length`), RFC 9110 static + dynamic hop-by-hop stripping, unconditional inbound `X-DriftGuard-*` stripping (injecting `x-driftguard-trace-key`), and unconditional cloud-metadata / link-local SSRF blocking (including trailing DNS dots, zone IDs, IPv4-mapped IPv6, and expanded `fd00:ec2::254`).
+  - Separate admin server listener (default `127.0.0.1:9090`) serving `GET /healthz`, `GET /metrics` (low-cardinality Prometheus text and JSON), `GET /policy`, and atomic `PUT /policy` (5 mutable fields, immutable safety flags, `X-DriftGuard-Actor` NDJSON audit log, duplicate `Authorization` rejection, SHA-256 + `timingSafeEqual` bearer check, fail-closed non-loopback `adminToken` requirement).
+  - `driftguard-proxy` CLI ([`packages/proxy/src/cli.ts`](./packages/proxy/src/cli.ts)) with JSON `--config` loader, `DRIFTGUARD_*` environment variables, CLI flag overrides, and scrubbed stderr errors.
+  - Reproducible 6-scenario fault-injection benchmark [`packages/proxy/scripts/fault-injection.mjs`](./packages/proxy/scripts/fault-injection.mjs) (`healthy`, `hang`, `slow_drip`, `http_500_spike`, `reset_socket`, `oversized_body`) and 42 automated proxy tests across [`packages/proxy/test/`](./packages/proxy/test/).
+  - ADR documenting proxy architecture choices, Envoy/NGINX and gateway-only alternatives, trade-offs, and rollback in [`docs/adr/0004-non-blocking-shadow-proxy-architecture.md`](./docs/adr/0004-non-blocking-shadow-proxy-architecture.md).
+  - Operator runbook covering CLI flags, env vars, production checklist, Admin API, tuning bounds, benchmarking, troubleshooting, and emergency halt in [`docs/runbooks/proxy-deployment-and-tuning.md`](./docs/runbooks/proxy-deployment-and-tuning.md).
+  - Updated [`docs/api-contracts.md`](./docs/api-contracts.md), [`docs/architecture.md`](./docs/architecture.md), and [`README.md`](./README.md) with Proxy Admin API specs, data-plane isolation boundary, Phase 2.1 verification results, fault-injection benchmark table, ADR-0004, and checked-off Sub-Phase 2.1.
+
+### Changed
+- Updated root `package.json` `build` and `typecheck` scripts to build/check `@driftguard/contracts`, `@driftguard/diff`, and `@driftguard/proxy` in dependency order, and added `benchmark:proxy`.
+
 ## [0.1.0] - 2026-12-31
 
 Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2).
