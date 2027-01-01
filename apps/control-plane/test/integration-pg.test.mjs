@@ -21,6 +21,10 @@ const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const SCHEMA_SQL_PATH = path.join(REPO_ROOT, "db/migrations/0001_initial_schema.sql");
+const SCHEMA_0002_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db/migrations/0002_mutation_event_idempotency.sql",
+);
 
 const CONTAINER_NAME = "dg-cp-pg";
 const PG_SUPER_USER = "postgres";
@@ -295,7 +299,9 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
 
     // Apply versioned schema as superuser.
     const schemaSql = await readFile(SCHEMA_SQL_PATH, "utf8");
+    const schema0002Sql = await readFile(SCHEMA_0002_SQL_PATH, "utf8");
     await adminPool.query(schemaSql);
+    await adminPool.query(schema0002Sql);
 
     // Seed migrations A and B (both allow_live_writes = false).
     await adminPool.query(

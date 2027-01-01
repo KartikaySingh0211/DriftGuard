@@ -7,16 +7,17 @@ import { fileURLToPath } from "node:url";
 import {
   BATCH_ID_PATTERN,
   DB_OPERATIONS,
+  EVENT_KEY_PATTERN,
   HTTP_METHODS,
   IDEMPOTENCY_KEY_PATTERN,
   ISO_TIMESTAMP_PATTERN,
   MAX_DB_MUTATIONS_PER_TRACE,
   MAX_HTTP_STATUS,
+  MAX_ORPHAN_MUTATIONS_PER_BATCH,
   MAX_ROUTE_PATTERN_LENGTH,
   MAX_TRACES_PER_BATCH,
   MIN_HTTP_STATUS,
   MIN_ROUTE_PATTERN_LENGTH,
-  MIN_TRACES_PER_BATCH,
   PARITY_STATUSES,
   REDACTION_VERSION_PATTERN,
   ROW_FINGERPRINT_PATTERN,
@@ -38,12 +39,16 @@ describe("ingest-correlation.schema.json contract alignment", () => {
     assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
     assert.equal(schema.type, "object");
     assert.equal(schema.additionalProperties, false);
-    assert.deepEqual(schema.required, ["migrationId", "batchId", "traces"]);
+    assert.deepEqual(schema.required, ["migrationId", "batchId"]);
+    assert.equal(Array.isArray(schema.anyOf), true);
+    assert.equal(schema.anyOf.length, 2);
 
     // Batch bounds & patterns
     assert.equal(schema.properties.batchId.pattern, BATCH_ID_PATTERN.source);
-    assert.equal(schema.properties.traces.minItems, MIN_TRACES_PER_BATCH);
+    assert.equal(schema.properties.traces.minItems, 0);
     assert.equal(schema.properties.traces.maxItems, MAX_TRACES_PER_BATCH);
+    assert.equal(schema.properties.orphanMutations.minItems, 0);
+    assert.equal(schema.properties.orphanMutations.maxItems, MAX_ORPHAN_MUTATIONS_PER_BATCH);
 
     // Side payload
     const side = schema.$defs.sidePayload;
@@ -59,6 +64,17 @@ describe("ingest-correlation.schema.json contract alignment", () => {
     assert.deepEqual(mut.properties.operation.enum, [...DB_OPERATIONS]);
     assert.equal(mut.properties.rowFingerprint.pattern, ROW_FINGERPRINT_PATTERN.source);
     assert.equal(mut.properties.occurredAt.pattern, ISO_TIMESTAMP_PATTERN.source);
+
+    // Orphan mutation
+    const orphan = schema.$defs.orphanMutation;
+    assert.equal(orphan.additionalProperties, false);
+    assert.equal(orphan.properties.eventKey.pattern, EVENT_KEY_PATTERN.source);
+    assert.equal(orphan.properties.traceKey.pattern, TRACE_KEY_PATTERN.source);
+    assert.deepEqual(orphan.properties.runtimeSide.enum, [...RUNTIME_SIDES]);
+    assert.equal(orphan.properties.tableName.pattern, TABLE_NAME_PATTERN.source);
+    assert.deepEqual(orphan.properties.operation.enum, [...DB_OPERATIONS]);
+    assert.equal(orphan.properties.rowFingerprint.pattern, ROW_FINGERPRINT_PATTERN.source);
+    assert.equal(orphan.properties.occurredAt.pattern, ISO_TIMESTAMP_PATTERN.source);
 
     // Trace
     const trace = schema.$defs.trace;

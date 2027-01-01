@@ -393,7 +393,7 @@ export class ControlPlaneController {
 
     const durationMs = performance.now() - startedAt;
     this.logger.emit({
-      level: result.rejectedTraces > 0 ? "warn" : "info",
+      level: result.rejectedTraces > 0 || (result.rejectedMutations ?? 0) > 0 ? "warn" : "info",
       event: "ingest_correlation_completed",
       requestId,
       migrationId: result.migrationId,

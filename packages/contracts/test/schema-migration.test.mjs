@@ -781,4 +781,81 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
     assert.equal(insertRes.rows[0].pg_bytes <= 65_536, true);
     assert.equal(insertRes.rows[0].pg_bytes > 50_000, true);
   });
+
+  it("applies and rolls back 0002_mutation_event_idempotency.sql idempotently", async () => {
+    const up0002 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0002_mutation_event_idempotency.sql"),
+      "utf8",
+    );
+    const down0002 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0002_mutation_event_idempotency.down.sql"),
+      "utf8",
+    );
+
+    await db.exec(up0002);
+    // Idempotent re-apply
+    await db.exec(up0002);
+
+    const verRes = await db.query(
+      `SELECT version FROM schema_migrations WHERE version = '0002_mutation_event_idempotency'`,
+    );
+    assert.equal(verRes.rows.length, 1);
+
+    const eventKey = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const orphanKey = "00-idempotency-key-0000000000000000001-01";
+
+    await db.query(
+      `INSERT INTO db_mutation_events (
+        migration_id, trace_id, trace_key, event_key, runtime_side,
+        table_name, operation, row_fingerprint
+      ) VALUES ($1, NULL, $2, $3, 'baseline', 'public.orders', 'INSERT', $4)`,
+      [MIGRATION_A_ID, orphanKey, eventKey, VALID_FP],
+    );
+
+    // Duplicate (migration_id, event_key) rejected (23505)
+    await expectPgError(
+      () =>
+        db.query(
+          `INSERT INTO db_mutation_events (
+            migration_id, trace_id, trace_key, event_key, runtime_side,
+            table_name, operation, row_fingerprint
+          ) VALUES ($1, NULL, $2, $3, 'baseline', 'public.orders', 'INSERT', $4)`,
+          [MIGRATION_A_ID, orphanKey, eventKey, VALID_FP],
+        ),
+      "23505",
+      "duplicate (migration_id, event_key) rejected",
+    );
+
+    // Invalid event_key format rejected (23514)
+    await expectPgError(
+      () =>
+        db.query(
+          `INSERT INTO db_mutation_events (
+            migration_id, trace_id, trace_key, event_key, runtime_side,
+            table_name, operation, row_fingerprint
+          ) VALUES ($1, NULL, $2, 'not-a-sha256', 'baseline', 'public.orders', 'INSERT', $3)`,
+          [MIGRATION_A_ID, orphanKey, VALID_FP],
+        ),
+      "23514",
+      "invalid event_key CHECK rejected",
+    );
+
+    // Multiple NULL event_key rows allowed
+    await db.query(
+      `INSERT INTO db_mutation_events (
+        migration_id, trace_id, trace_key, event_key, runtime_side,
+        table_name, operation, row_fingerprint
+      ) VALUES ($1, NULL, $2, NULL, 'baseline', 'public.orders', 'UPDATE', $3),
+               ($1, NULL, $2, NULL, 'baseline', 'public.orders', 'UPDATE', $3)`,
+      [MIGRATION_A_ID, orphanKey, VALID_FP],
+    );
+
+    await db.exec(down0002);
+    const colRes = await db.query(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'db_mutation_events' AND column_name = 'event_key'`,
+    );
+    assert.equal(colRes.rows.length, 0);
+  });
 });

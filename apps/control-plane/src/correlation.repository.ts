@@ -17,6 +17,7 @@
  */
 
 import {
+  EVENT_KEY_PATTERN,
   MAX_BODY_PREVIEW_BYTES,
   MAX_DIFF_SUMMARY_BYTES,
   MAX_INT4,
@@ -25,6 +26,7 @@ import {
   sanitizeHeaders,
   sanitizeRoutePattern,
   type DbMutationEventRow,
+  type IngestionBatchMutationError,
   type IngestionBatchRequest,
   type IngestionBatchResponse,
   type IngestionBatchTraceError,
@@ -72,6 +74,12 @@ interface MigrationLockRow {
 
 interface TraceIdRow {
   id: string;
+}
+
+interface MutationUpsertRow {
+  id: string;
+  trace_id: string | null;
+  inserted: boolean;
 }
 
 interface RawMigrationRow extends Omit<MigrationRow, "created_at" | "updated_at"> {
@@ -424,9 +432,11 @@ export class CorrelationRepository {
 
     return this.db.withTransaction(async (client) => {
       const migration = await this.ensureMigrationExists(client, normalizedMigrationId);
+      const traces = batch.traces ?? [];
+      const orphanMutations = batch.orphanMutations ?? [];
 
-      for (let i = 0; i < batch.traces.length; i += 1) {
-        const trace = batch.traces[i];
+      for (let i = 0; i < traces.length; i += 1) {
+        const trace = traces[i];
         if (trace === undefined) {
           continue;
         }
@@ -449,11 +459,14 @@ export class CorrelationRepository {
       let acceptedTraces = 0;
       let deduplicatedTraces = 0;
       let acceptedMutations = 0;
+      let deduplicatedMutations = 0;
       let rejectedTraces = 0;
+      let rejectedMutations = 0;
       const errors: IngestionBatchTraceError[] = [];
+      const mutationErrors: IngestionBatchMutationError[] = [];
 
-      for (let i = 0; i < batch.traces.length; i += 1) {
-        const trace = batch.traces[i];
+      for (let i = 0; i < traces.length; i += 1) {
+        const trace = traces[i];
         if (trace === undefined) {
           continue;
         }
@@ -627,6 +640,127 @@ export class CorrelationRepository {
         }
       }
 
+      // Out-of-band DB mutation events (never create or overwrite traffic_traces parity/status/body).
+      for (let i = 0; i < orphanMutations.length; i += 1) {
+        const orphan = orphanMutations[i];
+        if (orphan === undefined) {
+          continue;
+        }
+        // Strictly static savepoint identifier (integer loop index only).
+        const savepoint = `sp_orphan_${i}`;
+        await client.query(`SAVEPOINT ${savepoint}`);
+
+        try {
+          rejectNullBytesAndLoneSurrogates(orphan.eventKey);
+          rejectNullBytesAndLoneSurrogates(orphan.traceKey);
+          rejectNullBytesAndLoneSurrogates(orphan.tableName);
+          rejectNullBytesAndLoneSurrogates(orphan.rowFingerprint);
+          rejectNullBytesAndLoneSurrogates(orphan.occurredAt ?? null);
+
+          const existingRes = await client.query<TraceIdRow>(
+            `SELECT id
+             FROM traffic_traces
+             WHERE migration_id = $1 AND trace_key = $2`,
+            [normalizedMigrationId, orphan.traceKey],
+          );
+          const existingTraceId = existingRes.rows[0]?.id ?? null;
+
+          const upsertRes = await client.query<MutationUpsertRow>(
+            `INSERT INTO db_mutation_events (
+               migration_id, trace_id, trace_key, event_key, runtime_side,
+               table_name, operation, row_fingerprint, lag_ms,
+               drift_against_baseline, occurred_at
+             ) VALUES (
+               $1, $2, $3, $4, $5,
+               $6, $7, $8, $9,
+               $10, COALESCE($11::timestamptz, now())
+             )
+             ON CONFLICT (migration_id, event_key) WHERE event_key IS NOT NULL
+             DO UPDATE SET drift_against_baseline = true
+             WHERE db_mutation_events.drift_against_baseline = false
+               AND EXCLUDED.drift_against_baseline = true
+             RETURNING id, trace_id, (xmax = 0) AS inserted`,
+            [
+              normalizedMigrationId,
+              existingTraceId,
+              orphan.traceKey,
+              orphan.eventKey,
+              orphan.runtimeSide,
+              orphan.tableName,
+              orphan.operation,
+              orphan.rowFingerprint,
+              orphan.lagMs ?? 0,
+              orphan.driftAgainstBaseline ?? false,
+              orphan.occurredAt ?? null,
+            ],
+          );
+
+          const upsertRow = upsertRes.rows[0];
+          const wasInserted = upsertRow !== undefined && upsertRow.inserted === true;
+
+          // Monotonic drift reconciliation: never downgrades drift_detected from true to false.
+          // Always target the persisted row's trace_id, never caller-supplied existingTraceId.
+          if (
+            upsertRow !== undefined &&
+            upsertRow.trace_id !== null &&
+            orphan.driftAgainstBaseline === true
+          ) {
+            await client.query(
+              `UPDATE traffic_traces
+               SET drift_detected = true
+               WHERE id = $1
+                 AND migration_id = $2
+                 AND drift_detected = false`,
+              [upsertRow.trace_id, normalizedMigrationId],
+            );
+          }
+
+          await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+
+          if (wasInserted) {
+            acceptedMutations += 1;
+          } else {
+            deduplicatedMutations += 1;
+          }
+        } catch (err) {
+          if (isFatalTransactionError(err)) {
+            throw err;
+          }
+
+          try {
+            await client.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+            await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+          } catch (cleanupErr) {
+            this.logger.emit({
+              level: "error",
+              event: "savepoint_cleanup_failed",
+              requestId,
+              migrationId: normalizedMigrationId,
+              batchId: batch.batchId,
+              pgCode: extractPgCode(cleanupErr),
+            });
+            throw err;
+          }
+
+          const safeErrorCode = mapPgErrorToSafeCode(err);
+          rejectedMutations += 1;
+          mutationErrors.push({
+            index: i,
+            eventKey: EVENT_KEY_PATTERN.test(orphan.eventKey) ? orphan.eventKey : undefined,
+            errorCode: safeErrorCode,
+          });
+          this.logger.emit({
+            level: "warn",
+            event: "ingest_orphan_mutation_rejected",
+            requestId,
+            migrationId: normalizedMigrationId,
+            batchId: batch.batchId,
+            errorCode: safeErrorCode,
+            pgCode: extractPgCode(err),
+          });
+        }
+      }
+
       return {
         migrationId: normalizedMigrationId,
         batchId: batch.batchId,
@@ -634,8 +768,10 @@ export class CorrelationRepository {
         acceptedTraces,
         deduplicatedTraces,
         acceptedMutations,
+        ...(orphanMutations.length > 0 ? { deduplicatedMutations, rejectedMutations } : {}),
         rejectedTraces,
         ...(errors.length > 0 ? { errors } : {}),
+        ...(mutationErrors.length > 0 ? { mutationErrors } : {}),
       };
     });
   }
