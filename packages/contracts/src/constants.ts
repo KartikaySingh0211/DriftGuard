@@ -10,6 +10,7 @@ export const MAX_INGEST_PAYLOAD_BYTES = 2_097_152 as const; // 2 MiB
 export const MIN_TRACES_PER_BATCH = 1 as const;
 export const MAX_TRACES_PER_BATCH = 200 as const;
 export const MAX_DB_MUTATIONS_PER_TRACE = 100 as const;
+export const MAX_ORPHAN_MUTATIONS_PER_BATCH = 500 as const;
 
 // Preview size caps (UTF-8 bytes) matching SQL CHECK constraints
 export const MAX_BODY_PREVIEW_BYTES = 65_536 as const; // 64 KiB
@@ -91,6 +92,7 @@ export const TRACE_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const TABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_.]{0,127}$/;
 export const ROW_FINGERPRINT_PATTERN = /^sha256:[0-9a-f]{64}$/;
+export const EVENT_KEY_PATTERN = ROW_FINGERPRINT_PATTERN;
 export const REDACTION_VERSION_PATTERN = /^[0-9A-Za-z._-]{1,32}$/;
 export const KEY_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const HMAC_SIGNATURE_PATTERN = /^v1=[0-9a-f]{64}$/;

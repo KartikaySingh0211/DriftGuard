@@ -790,4 +790,126 @@ describe("Phase 1.1 fix regression tests (validator & auth)", () => {
     assert.equal(res.error.errorCode, "INVALID_PAYLOAD");
     assert.equal(JSON.stringify(res.error).includes(secretTrapMsg), false);
   });
+
+  it("validates orphanMutations (standalone, mixed with traces, empty, bad eventKey, extra key, > 500)", () => {
+    const validOrphan = {
+      eventKey: VALID_FP,
+      traceKey: VALID_TRACE_KEY,
+      runtimeSide: "baseline",
+      tableName: "public.orders",
+      operation: "INSERT",
+      rowFingerprint: VALID_FP,
+      lagMs: 12,
+      driftAgainstBaseline: true,
+      occurredAt: "2026-12-31T14:00:00.000Z",
+    };
+
+    // Standalone orphanMutations without traces
+    const standalone = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-001",
+        orphanMutations: [validOrphan],
+      },
+      "req-orphan-standalone",
+    );
+    assert.equal(standalone.ok, true);
+    if (standalone.ok) {
+      assert.equal(standalone.value.traces, undefined);
+      assert.equal(standalone.value.orphanMutations?.length, 1);
+    }
+
+    // Standalone with explicit empty traces array
+    const emptyTracesWithOrphan = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-002",
+        traces: [],
+        orphanMutations: [validOrphan],
+      },
+      "req-orphan-empty-traces",
+    );
+    assert.equal(emptyTracesWithOrphan.ok, true);
+
+    // Mixed with traces
+    const mixed = validateIngestionBatch(
+      makeMinimalBatch({ orphanMutations: [validOrphan] }),
+      "req-orphan-mixed",
+    );
+    assert.equal(mixed.ok, true);
+    if (mixed.ok) {
+      assert.equal(mixed.value.traces?.length, 1);
+      assert.equal(mixed.value.orphanMutations?.length, 1);
+    }
+
+    // Both empty -> 400
+    const bothEmpty = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-empty",
+        traces: [],
+        orphanMutations: [],
+      },
+      "req-orphan-both-empty",
+    );
+    assert.equal(bothEmpty.ok, false);
+    assert.equal(bothEmpty.httpStatus, 400);
+
+    // Missing traces with empty orphanMutations -> 400
+    const onlyEmptyOrphans = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-empty-2",
+        orphanMutations: [],
+      },
+      "req-orphan-only-empty",
+    );
+    assert.equal(onlyEmptyOrphans.ok, false);
+    assert.equal(onlyEmptyOrphans.httpStatus, 400);
+
+    // Invalid eventKey -> 400
+    const badEventKey = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-bad-key",
+        orphanMutations: [{ ...validOrphan, eventKey: "sha256:NOT_HEX" }],
+      },
+      "req-orphan-bad-key",
+    );
+    assert.equal(badEventKey.ok, false);
+    assert.equal(badEventKey.httpStatus, 400);
+
+    // Extra property -> 400
+    const extraKey = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-extra",
+        orphanMutations: [{ ...validOrphan, columnCount: 4 }],
+      },
+      "req-orphan-extra",
+    );
+    assert.equal(extraKey.ok, false);
+    assert.equal(extraKey.httpStatus, 400);
+
+    // Exceeds MAX_ORPHAN_MUTATIONS_PER_BATCH (500) -> 400
+    const tooMany = validateIngestionBatch(
+      {
+        migrationId: VALID_UUID,
+        batchId: "collector-batch-too-many",
+        orphanMutations: Array.from({ length: 501 }, () => validOrphan),
+      },
+      "req-orphan-501",
+    );
+    assert.equal(tooMany.ok, false);
+    assert.equal(tooMany.httpStatus, 400);
+
+    // Prototype-pollution key rejected
+    const protoRaw = JSON.parse(
+      `{"migrationId":"${VALID_UUID}","batchId":"b1","orphanMutations":[{"__proto__":{"polluted":true},"eventKey":"${VALID_FP}","traceKey":"${VALID_TRACE_KEY}","runtimeSide":"baseline","tableName":"orders","operation":"INSERT","rowFingerprint":"${VALID_FP}"}]}`,
+    );
+    const protoRes = validateIngestionBatch(protoRaw, "req-orphan-proto");
+    assert.equal(protoRes.ok, false);
+    assert.equal(protoRes.httpStatus, 400);
+    assert.equal(protoRes.error.errorCode, "PROTOTYPE_POLLUTION_REJECTED");
+  });
 });

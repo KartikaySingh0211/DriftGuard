@@ -1,6 +1,6 @@
 # DriftGuard API Contracts
 
-> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`), Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`), and Phase 3.2 policy, sliding-window gate FSM, rollback, and override endpoints (`GET/POST /v1/migrations/:id/policies`, `GET /v1/migrations/:id/gates`, `POST /v1/migrations/:id/gates/evaluate`, `POST /v1/migrations/:id/rollback`, `POST /v1/migrations/:id/gates/override`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md) and [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)). The Next.js 16 Operator Console & hardened same-origin BFF (Phase 4.1) are implemented in [`@driftguard/console`](../apps/console/package.json) (see [ADR-0008](adr/0008-operator-console-bff-and-ui-architecture.md)). The live `LISTEN/NOTIFY` collector daemon and Phase 4.2 end-to-end Python-to-Rust demo harness remain **planned**.
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql) and [`db/migrations/0002_mutation_event_idempotency.sql`](../db/migrations/0002_mutation_event_idempotency.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`, supporting optional `orphanMutations`), Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`), and Phase 3.2 policy, sliding-window gate FSM, rollback, and override endpoints (`GET/POST /v1/migrations/:id/policies`, `GET /v1/migrations/:id/gates`, `POST /v1/migrations/:id/gates/evaluate`, `POST /v1/migrations/:id/rollback`, `POST /v1/migrations/:id/gates/override`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md) and [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)). The Next.js 16 Operator Console & hardened same-origin BFF (Phase 4.1) are implemented in [`@driftguard/console`](../apps/console/package.json) (see [ADR-0008](adr/0008-operator-console-bff-and-ui-architecture.md)), and the Phase 4.2 end-to-end Python-to-Rust demo harness is implemented in [`scripts/demo-e2e.mjs`](../scripts/demo-e2e.mjs) (see [ADR-0009](adr/0009-e2e-migration-benchmark-and-demo-harness.md)). The live PostgreSQL `LISTEN/NOTIFY` collector daemon (`@driftguard/collector`) and `orphanMutations` / `0002_mutation_event_idempotency.sql` extensions are implemented on `develop` (see [ADR-0012](adr/0012-listen-notify-collector.md)).
 
 Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
 
@@ -10,10 +10,10 @@ Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/inges
 
 ### `POST /v1/ingest/correlation`
 
-Accepts a bounded batch of correlated, **already-redacted** baseline vs. candidate HTTP traces and optional database mutation fingerprint events scoped to a single `migrationId`.
+Accepts a bounded batch of correlated, **already-redacted** baseline vs. candidate HTTP traces, optional inline database mutation fingerprint events, and/or optional out-of-band `orphanMutations` scoped to a single `migrationId`.
 
-- **Idempotency:** Duplicate `(migration_id, trace_key)` entries are scoped by `UNIQUE (migration_id, trace_key)` and handled first-write-wins via `ON CONFLICT (migration_id, trace_key) DO NOTHING RETURNING id` in `@driftguard/control-plane`. Duplicates do not re-insert `dbMutations` (preventing replay doubling inside the `±300s` HMAC window), while both fresh and duplicate traces run orphan backfill (`UPDATE db_mutation_events SET trace_id = $1 ... WHERE trace_id IS NULL`) and monotonic drift reconciliation (`drift_detected = true`, never downgrading `true` to `false`).
-- **Partial batch failure isolation:** Each trace executes inside a static integer-indexed `SAVEPOINT sp_trace_${i}`. Non-fatal per-trace errors roll back only that savepoint and are reported in `errors` (`{ index, traceKey?, errorCode }`), keeping valid sibling traces committed. Transaction-fatal SQLSTATEs (`08*`, `40*`, `57P*`, `25P03`, `57014`) abort the batch transaction.
+- **Idempotency:** Duplicate `(migration_id, trace_key)` entries are scoped by `UNIQUE (migration_id, trace_key)` and handled first-write-wins via `ON CONFLICT (migration_id, trace_key) DO NOTHING RETURNING id` in `@driftguard/control-plane`. Duplicates do not re-insert `dbMutations` (preventing replay doubling inside the `±300s` HMAC window), while both fresh and duplicate traces run orphan backfill (`UPDATE db_mutation_events SET trace_id = $1 ... WHERE trace_id IS NULL`) and monotonic drift reconciliation (`drift_detected = true`, never downgrading `true` to `false`). Out-of-band `orphanMutations` deduplicate via the partial unique index `uq_db_mutation_events_migration_event_key` on `(migration_id, event_key) WHERE event_key IS NOT NULL` ([`db/migrations/0002_mutation_event_idempotency.sql`](../db/migrations/0002_mutation_event_idempotency.sql)), never create or overwrite `traffic_traces` HTTP status/body/parity rows, and upgrade `drift_against_baseline` and linked `traffic_traces.drift_detected` monotonically (`false` → `true` only).
+- **Partial batch failure isolation:** Each trace executes inside a static integer-indexed `SAVEPOINT sp_trace_${i}` and each orphan mutation executes inside `SAVEPOINT sp_orphan_${i}`. Non-fatal per-item errors roll back only that savepoint and are reported in `errors` (`{ index, traceKey?, errorCode }`) or `mutationErrors` (`{ index, eventKey?, errorCode }`), keeping valid sibling items committed. Transaction-fatal SQLSTATEs (`08*`, `40*`, `57P*`, `25P03`, `57014`) abort the batch transaction.
 - **Server-side diff & re-redaction:** When either `baseline` or `candidate` is present, `@driftguard/control-plane` re-runs `@driftguard/diff` `compareResponses` in memory (when neither side is present, `parityStatus` defaults to `trace.parityStatus ?? "pending"`). Before persistence, it unconditionally re-redacts `routePattern`, `capturedHeaders` (`<= 4,096` bytes), `baseline.body` / `candidate.body` (`<= 65,536` bytes), and `diffSummary` (`<= 16,384` bytes), rejects NUL bytes and lone UTF-16 surrogates, and stores `redacted_field_count = min(MAX_INT4, max(trace.redactedFieldCount, serverRedactedCount))`.
 - **Success status:** Returns HTTP `202 Accepted` with `IngestionBatchResponse`.
 - **Security headers:** Every control-plane response sets `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY` (`x-powered-by` and `etag` disabled).
@@ -58,7 +58,8 @@ Validated by `validateContentTypeAndSize` and `validateIngestionBatch`:
 | `Content-Encoding` | Omitted or single `identity` header (compressed / duplicate encodings rejected) | `415 UNSUPPORTED_MEDIA_TYPE` |
 | `Content-Length` / `Transfer-Encoding` | No conflicting `Content-Length` + `Transfer-Encoding`, no duplicate headers, `Transfer-Encoding` must be `chunked` or `identity` | `400 INVALID_PAYLOAD` |
 | Raw request body size | `<= 2,097,152` bytes (`2 MiB`), enforced pre-read on `Content-Length` and while streaming chunked bodies (sets `Connection: close` + graceful TCP FIN half-close) | `413 PAYLOAD_TOO_LARGE` |
-| `traces` array length | `1..200` entries | `400 INVALID_PAYLOAD` |
+| `traces` array length | `0..200` entries (optional when `orphanMutations` is non-empty; requires `traces.length + orphanMutations.length >= 1`) | `400 INVALID_PAYLOAD` |
+| `orphanMutations` array length | `0..500` entries (optional; `MAX_ORPHAN_MUTATIONS_PER_BATCH = 500`; requires `traces.length + orphanMutations.length >= 1`) | `400 INVALID_PAYLOAD` |
 | `dbMutations` per trace | `0..100` entries | `400 INVALID_PAYLOAD` |
 | `baseline.body` / `candidate.body` | `<= 65,536` bytes (`64 KiB`), estimated PG `jsonb::text` UTF-8 bytes | `400 INVALID_PAYLOAD` |
 | `diffSummary` | `<= 16,384` bytes (`16 KiB`), estimated PG `jsonb::text` UTF-8 bytes | `400 INVALID_PAYLOAD` |
@@ -74,7 +75,7 @@ Validated by `validateContentTypeAndSize` and `validateIngestionBatch`:
 
 ### Schema & Hard Safety Invariants
 
-All objects (`envelope`, `trace`, `baseline`/`candidate`, `dbMutation`) enforce `additionalProperties: false` and recursively reject own `__proto__`, `constructor`, and `prototype` keys (enumerable and non-enumerable via `Object.getOwnPropertyNames`).
+All objects (`envelope`, `trace`, `baseline`/`candidate`, `dbMutation`, `orphanMutation`) enforce `additionalProperties: false` and recursively reject own `__proto__`, `constructor`, and `prototype` keys (enumerable and non-enumerable via `Object.getOwnPropertyNames`).
 
 Key field rules and invariants:
 
@@ -98,6 +99,7 @@ Key field rules and invariants:
 - **`dbMutations[].tableName`**: `^[A-Za-z_][A-Za-z0-9_.]{0,127}$`.
 - **`dbMutations[].operation`**: `INSERT`, `UPDATE`, or `DELETE`.
 - **`dbMutations[].rowFingerprint`**: full lowercase SHA-256 format `^sha256:[0-9a-f]{64}$`.
+- **`orphanMutations[]` (out-of-band DB mutations, closed 9-key schema):** Optional batch array (`0..500` items; `traces` may be omitted or empty when `orphanMutations` is non-empty, with `traces.length + orphanMutations.length >= 1`). Required keys: `eventKey` (`^sha256:[0-9a-f]{64}$`, backed by `db/migrations/0002_mutation_event_idempotency.sql` `event_key` column and partial unique index `uq_db_mutation_events_migration_event_key`), `traceKey` (`^[A-Za-z0-9._:-]{16,128}$`), `runtimeSide` (`"baseline"` \| `"candidate"`), `tableName` (`^[A-Za-z_][A-Za-z0-9_.]{0,127}$`), `operation` (`"INSERT"` \| `"UPDATE"` \| `"DELETE"`), `rowFingerprint` (`^sha256:[0-9a-f]{64}$`). Optional keys: `lagMs` (integer `0..MAX_INT4`), `driftAgainstBaseline` (`boolean`), `occurredAt` (strict ISO-8601 with timezone). Unknown keys are rejected with `400 INVALID_PAYLOAD`.
 - **Strict JSON values:** `baseline.body`, `candidate.body`, and `diffSummary` reject `undefined`, functions, symbols, `bigint`, `NaN`/`Infinity`, sparse arrays, circular references, and non-plain object instances.
 
 ---
@@ -154,7 +156,7 @@ Returned by `POST /v1/ingest/correlation` with HTTP `202 Accepted`:
 }
 ```
 
-When one or more individual traces fail inside their savepoint while sibling traces succeed, `rejectedTraces > 0` and optional `errors` is included (`traceKey` is echoed only when it matches `TRACE_KEY_PATTERN`):
+When one or more individual traces fail inside their savepoint while sibling traces succeed, `rejectedTraces > 0` and optional `errors` is included (`traceKey` is echoed only when it matches `TRACE_KEY_PATTERN`). When `orphanMutations` is present and non-empty, the response also includes `deduplicatedMutations` and `rejectedMutations`; when one or more orphan mutations fail inside `sp_orphan_${i}`, optional `mutationErrors` (`{ index, eventKey?, errorCode }`, echoing `eventKey` only when it matches `EVENT_KEY_PATTERN`) is included:
 
 ```json
 {
@@ -172,6 +174,22 @@ When one or more individual traces fail inside their savepoint while sibling tra
       "errorCode": "INVALID_PAYLOAD"
     }
   ]
+}
+```
+
+Orphan-mutation-only response example (`202 Accepted`):
+
+```json
+{
+  "migrationId": "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab",
+  "batchId": "collector-00000000-0000-4000-8000-000000000003",
+  "requestId": "req-00000000-0000-4000-8000-000000000003",
+  "acceptedTraces": 0,
+  "deduplicatedTraces": 0,
+  "acceptedMutations": 1,
+  "deduplicatedMutations": 1,
+  "rejectedTraces": 0,
+  "rejectedMutations": 0
 }
 ```
 
@@ -480,7 +498,7 @@ Implemented in the opt-in PostgreSQL 13+ trigger hook [`db/hooks/row_fingerprint
 - **Channel:** Default `'driftguard_mutations'` (overridable via `driftguard.notify_channel`, matching `^[a-z_][a-z0-9_]{0,62}$`).
 - **Required transaction-local GUCs (set with `SET LOCAL` or `set_config(..., ..., true)`):**
   - `driftguard.trace_key` — `^[A-Za-z0-9._:-]{16,128}$`
-  - `driftguard.runtime_side` — `'baseline'` or `'candidate'` *(note: the future `LISTEN/NOTIFY` collector MUST bind `runtimeSide` to the authenticated DB connection source, never trusting this GUC alone)*
+  - `driftguard.runtime_side` — `'baseline'` or `'candidate'` *(`@driftguard/collector` binds `runtimeSide` to the authenticated DB connection source and rejects & drops any payload whose `runtimeSide` disagrees)*
 - **Payload shape (`< 8,000` UTF-8 bytes, zero raw row values or secrets):**
 
 ```json
@@ -648,7 +666,51 @@ Implemented as 11 dynamic Next.js `16.5.3` App Router route handler files under 
 
 ---
 
-## Remaining Planned Components
+## Collector Daemon (`@driftguard/collector`)
 
-- **Live `LISTEN/NOTIFY` collector daemon** — Planned for a future ops phase (must bind `runtimeSide` to the authenticated PostgreSQL connection source rather than trusting the `driftguard.runtime_side` GUC alone).
-- **End-to-end Python-to-Rust demo harness** — Planned for Phase 4.2.
+Implemented in [`packages/collector/`](../packages/collector/src/index.ts) (binary `driftguard-collector`; see [ADR-0012](adr/0012-listen-notify-collector.md)). Consumes metadata-only `pg_notify` events emitted by [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql), verifies authenticated connection-source `runtimeSide` binding, correlates events in `DbMutationCorrelator` with periodic `flushExpired()` sweeps, and posts bounded HMAC-SHA256-signed `orphanMutations` batches (`<= 1,900,000` UTF-8 bytes, `<= 500` items, fresh `X-DriftGuard-Timestamp` per attempt/retry) to `POST /v1/ingest/correlation`.
+
+### Environment Variables (`loadCollectorConfigFromEnv`)
+
+| Environment Variable | Required / Default | Allowed Range / Rules |
+| :--- | :--- | :--- |
+| `DRIFTGUARD_BASELINE_DATABASE_URL` | Required | Valid `postgres://` or `postgresql://` URL with non-empty database name and no control chars. Non-loopback hosts enforce `ssl: { rejectUnauthorized: true }` and reject `sslmode` `disable`, `allow`, `prefer`, or `no-verify` (`no-verify` is also rejected on loopback). |
+| `DRIFTGUARD_CANDIDATE_DATABASE_URL` | Optional | Same validation as baseline URL. Must not resolve to the same normalized `(host, port, database)` as baseline (loopback aliases `localhost`, `127.*`, `::1` canonicalized together). |
+| `DRIFTGUARD_COLLECTOR_CHANNELS` | `driftguard_mutations` | Comma-separated list of `1..16` unique channel names matching `^[a-z_][a-z0-9_]{0,62}$` (prototype-pollution keys rejected). |
+| `DRIFTGUARD_INGEST_URL` | Required | Valid `http://` or `https://` URL to `POST /v1/ingest/correlation` (no userinfo, query, fragment, metadata/link-local/unspecified/IPv4-mapped IPv6 hosts; `https:` mandatory for non-loopback hosts). |
+| `DRIFTGUARD_MIGRATION_ID` | Required | Valid UUID (lowercased internally). |
+| `DRIFTGUARD_HMAC_KEY_ID` | Required | `1..128` safe key characters matching `KEY_ID_PATTERN`. |
+| `DRIFTGUARD_HMAC_SECRET` | Required | `16..512` characters, non-blank, no control characters. |
+| `DRIFTGUARD_COLLECTOR_MAX_QUEUED_EVENTS` | `5000` | Integer `1..100000`. |
+| `DRIFTGUARD_COLLECTOR_MAX_QUEUED_BYTES` | `8388608` (`8 MiB`) | Integer `1024..67108864`. |
+| `DRIFTGUARD_COLLECTOR_MAX_IN_FLIGHT_BATCHES` | `2` | Integer `1..16`. |
+| `DRIFTGUARD_COLLECTOR_BATCH_SIZE` | `100` | Integer `1..500` (`MAX_ORPHAN_MUTATIONS_PER_BATCH`). |
+| `DRIFTGUARD_COLLECTOR_FLUSH_INTERVAL_MS` | `500` | Integer `50..60000` ms. |
+| `DRIFTGUARD_COLLECTOR_FLUSH_TIMEOUT_MS` | `5000` | Integer `100..60000` ms. |
+| `DRIFTGUARD_COLLECTOR_RETRY_MAX_ATTEMPTS` | `3` | Integer `1..10` (retries only `429`, `5xx`, network/timeout; never `3xx`, `400`, `401`, `403`, `413`, `415`, or `422`). |
+| `DRIFTGUARD_COLLECTOR_RECONNECT_INITIAL_MS` | `250` | Integer `50..60000` ms. |
+| `DRIFTGUARD_COLLECTOR_RECONNECT_MAX_MS` | `15000` | Integer `reconnectInitialMs..300000` ms. |
+| `DRIFTGUARD_COLLECTOR_KEEPALIVE_INTERVAL_MS` | `15000` | Integer `500..300000` ms (`SELECT 1` keepalive). |
+| `DRIFTGUARD_COLLECTOR_KEEPALIVE_TIMEOUT_MS` | `3000` | Integer `100..60000` ms. |
+| `DRIFTGUARD_COLLECTOR_CORRELATOR_MAX_ENTRIES` | `10000` | Integer `1..1000000`. |
+| `DRIFTGUARD_COLLECTOR_CORRELATOR_TTL_MS` | `5000` | Integer `50..3600000` ms. |
+| `DRIFTGUARD_COLLECTOR_CORRELATOR_MAX_EVENTS_PER_KEY` | `16` | Integer `1..256`. |
+| `DRIFTGUARD_COLLECTOR_SHUTDOWN_TIMEOUT_MS` | `5000` | Integer `100..60000` ms. |
+
+> **Security note:** There is **no** environment variable to disable the same-database guard (`allowSameDatabaseForTests` is programmatic-only in `loadCollectorConfig` for automated tests). Configuration errors never echo database URLs, credentials, or HMAC secrets.
+
+### Deterministic `eventKey` Computation
+
+Each correlated event emitted as an `orphanMutation` carries a SHA-256 idempotency key computed by `computeMutationEventKey`:
+
+```text
+eventKey = "sha256:" + sha256(UTF8(JSON.stringify([
+  migrationId.toLowerCase(),
+  traceKey,
+  runtimeSide,
+  tableName,
+  operation,
+  rowFingerprint,
+  occurredAt
+])))
+```

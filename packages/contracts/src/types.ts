@@ -135,6 +135,7 @@ export interface DbMutationEventRow {
   migration_id: string;
   trace_id: string | null;
   trace_key: string;
+  event_key?: string | null;
   runtime_side: RuntimeSide;
   table_name: string;
   operation: DbOperation;
@@ -185,6 +186,18 @@ export interface IngestionDbMutationPayload {
   occurredAt?: string | undefined;
 }
 
+export interface IngestionOrphanMutationPayload {
+  eventKey: string;
+  traceKey: string;
+  runtimeSide: RuntimeSide;
+  tableName: string;
+  operation: DbOperation;
+  rowFingerprint: string;
+  lagMs?: number | undefined;
+  driftAgainstBaseline?: boolean | undefined;
+  occurredAt?: string | undefined;
+}
+
 export interface IngestionTracePayload {
   traceKey: string;
   routePattern: string;
@@ -208,12 +221,19 @@ export interface IngestionTracePayload {
 export interface IngestionBatchRequest {
   migrationId: string;
   batchId: string;
-  traces: IngestionTracePayload[];
+  traces?: IngestionTracePayload[] | undefined;
+  orphanMutations?: IngestionOrphanMutationPayload[] | undefined;
 }
 
 export interface IngestionBatchTraceError {
   readonly index: number;
   readonly traceKey?: string | undefined;
+  readonly errorCode: SafeErrorCode;
+}
+
+export interface IngestionBatchMutationError {
+  readonly index: number;
+  readonly eventKey?: string | undefined;
   readonly errorCode: SafeErrorCode;
 }
 
@@ -224,8 +244,11 @@ export interface IngestionBatchResponse {
   readonly acceptedTraces: number;
   readonly deduplicatedTraces: number;
   readonly acceptedMutations: number;
+  readonly deduplicatedMutations?: number | undefined;
   readonly rejectedTraces: number;
+  readonly rejectedMutations?: number | undefined;
   readonly errors?: readonly IngestionBatchTraceError[] | undefined;
+  readonly mutationErrors?: readonly IngestionBatchMutationError[] | undefined;
 }
 
 // ---------------------------------------------------------------------------

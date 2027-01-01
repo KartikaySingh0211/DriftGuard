@@ -160,3 +160,75 @@ npm run start -w @driftguard/console
 | `415 UNSUPPORTED_MEDIA_TYPE` / `413 PAYLOAD_TOO_LARGE` | Missing/non-JSON `Content-Type`, non-`identity` `Content-Encoding`, or `POST` body `> 16,384` bytes. | Ensure callers send `Content-Type: application/json`, omit compression, and keep `reason`/`label` within documented bounds. |
 | `502 UPSTREAM_ERROR` / `504 UPSTREAM_TIMEOUT` | Control plane returned a `3xx` redirect (blocked), truncated/incomplete response, body over `1 MiB` (`16 MiB` for `/traces`), malformed JSON, non-`SafeErrorEnvelope` error, or exceeded `DRIFTGUARD_CONTROL_PLANE_TIMEOUT_MS`. | Point `DRIFTGUARD_CONTROL_PLANE_URL` directly at `@driftguard/control-plane` (no redirecting load balancer). Check control-plane `GET /v1/healthz` and logs; narrow `/traces` pagination `limit` if oversized. |
 | `PASS` button disabled in Override dialog | `status === 'rolled_back'`, latest evaluation is `ROLLBACK`, or `gateFetchFailed` is active. | Confirm the migration is healthy and the latest gate evaluation loaded cleanly in **Gate Timeline**; never override active rollbacks to `PASS`. |
+
+## Collector Operations & Troubleshooting (`driftguard-collector`)
+
+The live PostgreSQL `LISTEN/NOTIFY` collector daemon ([`packages/collector/`](../../packages/collector/src/index.ts), binary `driftguard-collector`, on branch `feat/listen-notify-collector` pending review/merge; see [ADR-0012](../adr/0012-listen-notify-collector.md)) consumes metadata-only `pg_notify` events from [`db/hooks/row_fingerprint_emitter.sql`](../../db/hooks/row_fingerprint_emitter.sql) and forwards them as HMAC-SHA256-signed `orphanMutations` batches to `@driftguard/control-plane`.
+
+### 1. Apply the Idempotency Migration
+Apply [`db/migrations/0002_mutation_event_idempotency.sql`](../../db/migrations/0002_mutation_event_idempotency.sql) to the control-plane database before starting `driftguard-collector` (note: `CREATE UNIQUE INDEX` takes a share lock on existing large `db_mutation_events` tables; see [`db/README.md`](../../db/README.md)):
+
+```bash
+psql "$CONTROL_PLANE_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f db/migrations/0002_mutation_event_idempotency.sql
+```
+
+Ensure `db/hooks/row_fingerprint_emitter.sql` and triggers are attached to the target tables in your baseline and candidate databases.
+
+### 2. Run the Daemon
+Build `@driftguard/collector` and supply the required environment variables (full reference in [`docs/api-contracts.md`](../api-contracts.md#collector-daemon-driftguardcollector)):
+
+```bash
+npm run build --workspace=@driftguard/collector
+
+export DRIFTGUARD_BASELINE_DATABASE_URL="postgresql://<user>:<pw>@<baseline-host>:5432/<db>?sslmode=verify-full"
+# Optional candidate database (must differ from baseline normalized host/port/db):
+# export DRIFTGUARD_CANDIDATE_DATABASE_URL="postgresql://<user>:<pw>@<candidate-host>:5432/<db>?sslmode=verify-full"
+export DRIFTGUARD_COLLECTOR_CHANNELS="driftguard_mutations"
+export DRIFTGUARD_INGEST_URL="https://<control-plane>/v1/ingest/correlation"
+export DRIFTGUARD_MIGRATION_ID="<migration-uuid>"
+export DRIFTGUARD_HMAC_KEY_ID="<hmac-key-id>"
+export DRIFTGUARD_HMAC_SECRET="<hmac-secret-16-to-512-chars>"
+
+npx driftguard-collector
+```
+
+Stop the daemon cleanly with `SIGTERM` or `SIGINT`. It stops timers/reconnects, issues best-effort `UNLISTEN`, ends PostgreSQL connections, flushes remaining correlator buckets (`correlator.flushAll()`), and drains the sink within `DRIFTGUARD_COLLECTOR_SHUTDOWN_TIMEOUT_MS` (default `5000` ms). Stopping the collector does **not** interrupt proxy traffic or control-plane `traces` ingestion.
+
+### 3. Verify `db_mutation_events` Linkage
+Confirm out-of-band events are landing with valid `event_key` values and linking cleanly to `traffic_traces`:
+
+```sql
+SELECT trace_key,
+       event_key,
+       runtime_side,
+       table_name,
+       operation,
+       trace_id IS NOT NULL AS linked_to_trace,
+       drift_against_baseline,
+       occurred_at
+FROM db_mutation_events
+WHERE migration_id = '<migration-uuid>'
+  AND event_key IS NOT NULL
+ORDER BY occurred_at DESC
+LIMIT 25;
+```
+
+- Rows with `linked_to_trace = false` (`trace_id IS NULL`) are out-of-order orphan mutations awaiting their matching HTTP trace (they are automatically backfilled when the trace arrives and still count toward `db_drift_count` in gate evaluations when `drift_against_baseline = true`).
+- Confirm the corresponding `traffic_traces` row retains its original HTTP `baseline_status`, `candidate_status`, `parity_status`, and redacted bodies while `drift_detected` upgrades monotonically to `true` when mutation drift is recorded.
+
+### 4. Interpreting Logs, Counters & Startup Errors
+
+All logs are counter-only NDJSON emitted to stdout/stderr with zero raw payloads, `traceKey`, database URLs, credentials, or HMAC secrets.
+
+| Event / Metric / Error | Likely Cause | Operator Action |
+| :--- | :--- | :--- |
+| `runtimeSideSpoofRejected` > 0 (`notify_payload_rejected`, `reasonCode: "RUNTIME_SIDE_MISMATCH"`) | A `pg_notify` payload carried a `runtimeSide` disagreeing with its authenticated PostgreSQL connection (e.g., baseline DB emitted `"candidate"`). | Audit `set_config('driftguard.runtime_side', ..., true)` in the application/pool for that DB side. Do **not** disable provenance checking; events remain dropped until fixed. |
+| `pg_reconnecting` with `nonDurableGapPossible: true` | PostgreSQL listener disconnected, timed out on `SELECT 1` keepalive, or failed initial connect (`reasonCode`, optional 5-char `pgCode`). | Check DB availability, network/TLS, and `pg_stat_activity` (`application_name = 'driftguard-collector'`). Because `LISTEN/NOTIFY` is **non-durable**, treat the disconnect window as potentially missing out-of-band mutation events before advancing a cutover gate. |
+| `droppedQueueFull` > 0 | Notification burst or slow/unavailable control plane filled `maxQueuedEvents` (`5000`) or `maxQueuedBytes` (`8 MiB`) under `drop_newest`. | Check `@driftguard/control-plane` health (`GET /v1/healthz`), HTTP `429`/`5xx` logs (`sink_batch_failed`), and network latency. Increase `DRIFTGUARD_COLLECTOR_MAX_QUEUED_EVENTS` / `DRIFTGUARD_COLLECTOR_MAX_QUEUED_BYTES` or `DRIFTGUARD_COLLECTOR_MAX_IN_FLIGHT_BATCHES` if sustained burst capacity is required. |
+| `sink_batch_unexpected_error` (`reasonCode: "SINK_UNEXPECTED_ERROR"`) | Unexpected exception while dispatching or retrying a batch in `CollectorIngestSink`. | Inspect collector stderr/stdout around the timestamp, verify `DRIFTGUARD_INGEST_URL` and control-plane stability, and compare `sinkExportErrors` on `collector_stopped` to quantify dropped items. |
+| `collector_shutdown_failed` (`reasonCode: "SHUTDOWN_FAILED"`) | `collector.stop()` rejected during `SIGINT`/`SIGTERM` draining. | Check control-plane reachability during shutdown and consider raising `DRIFTGUARD_COLLECTOR_SHUTDOWN_TIMEOUT_MS` (up to `60000` ms) if large queues need longer drain time. Process exits with code `1`. |
+| Startup `collector_fatal`: `sslmode=... rejected` / `insecure sslmode=no-verify` | Non-loopback DB URL requested plaintext/downgrade TLS (`disable`, `allow`, `prefer`, or `no-verify`), or loopback URL requested `no-verify`. | Configure valid TLS on PostgreSQL and use `sslmode=require`, `sslmode=verify-ca`, or `sslmode=verify-full` (non-loopback connections enforce `ssl: { rejectUnauthorized: true }`). |
+| Startup `collector_fatal`: `candidateDatabaseUrl must not resolve to the same (host, port, database)` | Baseline and candidate URLs target the same normalized database (loopback aliases `localhost`, `127.*`, `::1` are canonicalized together). | Point `DRIFTGUARD_BASELINE_DATABASE_URL` and `DRIFTGUARD_CANDIDATE_DATABASE_URL` to distinct baseline and candidate databases (or omit `DRIFTGUARD_CANDIDATE_DATABASE_URL` for single-side listening). |
+| `collector_fatal`: `ingestUrl must use https:` / metadata/link-local error | `DRIFTGUARD_INGEST_URL` used plain `http://` for a non-loopback host, included userinfo/query/fragment, or targeted a blocked metadata/link-local/unspecified/IPv4-mapped IPv6 address. | Use `https://` for non-loopback control-plane hosts and remove query/fragment/userinfo components from `DRIFTGUARD_INGEST_URL`. |
+| `notify_payload_rejected` (`UNLISTED_CHANNEL`, `PAYLOAD_TOO_LARGE`, `INVALID_KEYS`, etc.) | Notification arrived on a channel outside `DRIFTGUARD_COLLECTOR_CHANNELS`, exceeded `< 8,000` bytes, or did not match the closed 7-key trigger payload. | Verify `driftguard.notify_channel` matches `DRIFTGUARD_COLLECTOR_CHANNELS` and confirm emitters use `db/hooks/row_fingerprint_emitter.sql`. |

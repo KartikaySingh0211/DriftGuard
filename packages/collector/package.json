@@ -1,0 +1,37 @@
+{
+  "name": "@driftguard/collector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live PostgreSQL LISTEN/NOTIFY mutation collector daemon for DriftGuard.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "driftguard-collector": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/unit.test.mjs",
+    "test:integration": "node --test test/integration-pg.test.mjs"
+  },
+  "dependencies": {
+    "@driftguard/contracts": "0.1.0",
+    "@driftguard/emitter": "0.1.0",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.8.3"
+  }
+}

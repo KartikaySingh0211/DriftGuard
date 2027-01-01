@@ -20,6 +20,7 @@ import {
   BEARER_PREFIX,
   CONTROL_CHAR_PATTERN,
   DB_OPERATIONS,
+  EVENT_KEY_PATTERN,
   HMAC_MAX_SKEW_SECONDS,
   HMAC_SIGNATURE_PATTERN,
   HTTP_METHODS,
@@ -32,6 +33,7 @@ import {
   MAX_HTTP_STATUS,
   MAX_INGEST_PAYLOAD_BYTES,
   MAX_INT4,
+  MAX_ORPHAN_MUTATIONS_PER_BATCH,
   MAX_REDACTION_DEPTH,
   MAX_ROUTE_PATTERN_LENGTH,
   MAX_SAFETY_SCAN_NODES,
@@ -61,6 +63,7 @@ import type {
   HttpMethod,
   IngestionBatchRequest,
   IngestionDbMutationPayload,
+  IngestionOrphanMutationPayload,
   IngestionSidePayload,
   IngestionTracePayload,
   JsonValue,
@@ -73,7 +76,12 @@ import type {
   ValidationResult,
 } from "./types.js";
 
-const ENVELOPE_KEYS: ReadonlySet<string> = new Set(["migrationId", "batchId", "traces"]);
+const ENVELOPE_KEYS: ReadonlySet<string> = new Set([
+  "migrationId",
+  "batchId",
+  "traces",
+  "orphanMutations",
+]);
 
 const TRACE_KEYS: ReadonlySet<string> = new Set([
   "traceKey",
@@ -105,6 +113,12 @@ const DB_MUTATION_KEYS: ReadonlySet<string> = new Set([
   "lagMs",
   "driftAgainstBaseline",
   "occurredAt",
+]);
+
+const ORPHAN_MUTATION_KEYS: ReadonlySet<string> = new Set([
+  "eventKey",
+  "traceKey",
+  ...DB_MUTATION_KEYS,
 ]);
 
 const HTTP_METHOD_SET: ReadonlySet<string> = new Set(HTTP_METHODS);
@@ -675,19 +689,11 @@ function validateRedactionFields(
   };
 }
 
-function validateDbMutation(
-  raw: unknown,
+function validateCommonDbMutationFields(
+  raw: Record<string, unknown>,
   path: string,
   reqId: string,
 ): ValidationResult<IngestionDbMutationPayload> {
-  if (!isPlainRecord(raw)) {
-    return fail(400, "INVALID_PAYLOAD", `${path} must be a JSON object.`, reqId);
-  }
-
-  if (hasUnknownKeys(raw, DB_MUTATION_KEYS)) {
-    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
-  }
-
   const runtimeSide = raw["runtimeSide"];
   if (typeof runtimeSide !== "string" || !RUNTIME_SIDE_SET.has(runtimeSide)) {
     return fail(
@@ -765,6 +771,91 @@ function validateDbMutation(
   }
 
   return { ok: true, value: mutation };
+}
+
+function validateDbMutation(
+  raw: unknown,
+  path: string,
+  reqId: string,
+): ValidationResult<IngestionDbMutationPayload> {
+  if (!isPlainRecord(raw)) {
+    return fail(400, "INVALID_PAYLOAD", `${path} must be a JSON object.`, reqId);
+  }
+
+  if (hasUnknownKeys(raw, DB_MUTATION_KEYS)) {
+    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
+  }
+
+  return validateCommonDbMutationFields(raw, path, reqId);
+}
+
+function validateOrphanMutation(
+  raw: unknown,
+  path: string,
+  reqId: string,
+): ValidationResult<IngestionOrphanMutationPayload> {
+  if (!isPlainRecord(raw)) {
+    return fail(400, "INVALID_PAYLOAD", `${path} must be a JSON object.`, reqId);
+  }
+
+  if (hasUnknownKeys(raw, ORPHAN_MUTATION_KEYS)) {
+    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
+  }
+
+  const eventKey = raw["eventKey"];
+  if (typeof eventKey !== "string" || !EVENT_KEY_PATTERN.test(eventKey)) {
+    return fail(
+      400,
+      "INVALID_PAYLOAD",
+      `${path}.eventKey must match 'sha256:<64 lowercase hex chars>'.`,
+      reqId,
+    );
+  }
+
+  const traceKey = raw["traceKey"];
+  if (typeof traceKey !== "string" || !TRACE_KEY_PATTERN.test(traceKey)) {
+    return fail(400, "INVALID_PAYLOAD", `${path}.traceKey must be 16..128 safe characters.`, reqId);
+  }
+
+  const commonRes = validateCommonDbMutationFields(raw, path, reqId);
+  if (!commonRes.ok) {
+    return commonRes;
+  }
+
+  return {
+    ok: true,
+    value: {
+      eventKey,
+      traceKey,
+      ...commonRes.value,
+    },
+  };
+}
+
+function validateOrphanMutations(
+  rawMutations: unknown,
+  reqId: string,
+): ValidationResult<IngestionOrphanMutationPayload[]> {
+  if (!Array.isArray(rawMutations)) {
+    return fail(400, "INVALID_PAYLOAD", "orphanMutations must be an array.", reqId);
+  }
+  if (rawMutations.length > MAX_ORPHAN_MUTATIONS_PER_BATCH) {
+    return fail(
+      400,
+      "INVALID_PAYLOAD",
+      `orphanMutations exceeds maximum of ${MAX_ORPHAN_MUTATIONS_PER_BATCH} entries.`,
+      reqId,
+    );
+  }
+  const mutations: IngestionOrphanMutationPayload[] = [];
+  for (let m = 0; m < rawMutations.length; m += 1) {
+    const mutRes = validateOrphanMutation(rawMutations[m], `orphanMutations[${m}]`, reqId);
+    if (!mutRes.ok) {
+      return mutRes;
+    }
+    mutations.push(mutRes.value);
+  }
+  return { ok: true, value: mutations };
 }
 
 function validateDbMutations(
@@ -1019,36 +1110,79 @@ export function validateIngestionBatch(
       return fail(400, "INVALID_PAYLOAD", "batchId must be 1..128 safe characters.", reqId);
     }
 
-    const rawTraces = rawInput["traces"];
-    if (!Array.isArray(rawTraces)) {
-      return fail(400, "INVALID_PAYLOAD", "traces must be an array.", reqId);
+    const hasTraces = Object.prototype.hasOwnProperty.call(rawInput, "traces");
+    const hasOrphanMutations = Object.prototype.hasOwnProperty.call(rawInput, "orphanMutations");
+
+    let orphanMutations: IngestionOrphanMutationPayload[] | undefined;
+    if (hasOrphanMutations) {
+      const orphansRes = validateOrphanMutations(rawInput["orphanMutations"], reqId);
+      if (!orphansRes.ok) {
+        return orphansRes;
+      }
+      orphanMutations = orphansRes.value;
     }
 
-    if (rawTraces.length < MIN_TRACES_PER_BATCH || rawTraces.length > MAX_TRACES_PER_BATCH) {
+    let traces: IngestionTracePayload[] | undefined;
+    if (hasTraces) {
+      const rawTraces = rawInput["traces"];
+      if (!Array.isArray(rawTraces)) {
+        return fail(400, "INVALID_PAYLOAD", "traces must be an array.", reqId);
+      }
+
+      const minTraces =
+        orphanMutations !== undefined && orphanMutations.length > 0 ? 0 : MIN_TRACES_PER_BATCH;
+      if (rawTraces.length < minTraces || rawTraces.length > MAX_TRACES_PER_BATCH) {
+        return fail(
+          400,
+          "INVALID_PAYLOAD",
+          `traces must contain between ${minTraces} and ${MAX_TRACES_PER_BATCH} entries.`,
+          reqId,
+        );
+      }
+
+      traces = [];
+      for (let i = 0; i < rawTraces.length; i += 1) {
+        const traceRes = validateTrace(rawTraces[i], i, reqId);
+        if (!traceRes.ok) {
+          return traceRes;
+        }
+        traces.push(traceRes.value);
+      }
+    } else if (orphanMutations !== undefined && orphanMutations.length === 0) {
       return fail(
         400,
         "INVALID_PAYLOAD",
-        `traces must contain between ${MIN_TRACES_PER_BATCH} and ${MAX_TRACES_PER_BATCH} entries.`,
+        "Request body must contain at least one trace or orphanMutation.",
+        reqId,
+      );
+    } else if (orphanMutations === undefined) {
+      return fail(400, "INVALID_PAYLOAD", "traces must be an array.", reqId);
+    }
+
+    const totalItems = (traces?.length ?? 0) + (orphanMutations?.length ?? 0);
+    if (totalItems < 1) {
+      return fail(
+        400,
+        "INVALID_PAYLOAD",
+        "Request body must contain at least one trace or orphanMutation.",
         reqId,
       );
     }
 
-    const traces: IngestionTracePayload[] = [];
-    for (let i = 0; i < rawTraces.length; i += 1) {
-      const traceRes = validateTrace(rawTraces[i], i, reqId);
-      if (!traceRes.ok) {
-        return traceRes;
-      }
-      traces.push(traceRes.value);
+    const result: IngestionBatchRequest = {
+      migrationId,
+      batchId,
+    };
+    if (traces !== undefined) {
+      result.traces = traces;
+    }
+    if (orphanMutations !== undefined) {
+      result.orphanMutations = orphanMutations;
     }
 
     return {
       ok: true,
-      value: {
-        migrationId,
-        batchId,
-        traces,
-      },
+      value: result,
     };
   } catch {
     return fail(400, "INVALID_PAYLOAD", "Request payload could not be safely validated.", reqId);
