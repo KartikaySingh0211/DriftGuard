@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+Phase 3 release — **Control Plane & Gate Engine** (Sub-Phases 3.1 & 3.2).
+
 ### Added
 - **Sub-Phase 3.2 — Sliding-Window Gate FSM & Audit Trail:**
   - Pure deterministic sliding-window gate evaluator [`apps/control-plane/src/gate-evaluator.ts`](./apps/control-plane/src/gate-evaluator.ts) enforcing strict priority order: hard DB drift (`db_drift_count > max_db_drift_events`, counting orphan `trace_id IS NULL` rows and window-bounded `unmatched_trace_drift_count`) → immediate `ROLLBACK` even below `min_sample_size` / `sample_count = 0`; `sample_count < min_sample_size` → `HOLD` (`insufficient_samples`); `error_rate_delta > max_error_rate_delta` → `ROLLBACK`; `parity_rate < hard_parity_floor` → `ROLLBACK`; `parity_rate < min_parity_rate` → `HOLD`; 2 consecutive non-`insufficient_samples` windows breaching `p99_ratio > max_p99_ratio` → `HOLD` (1st window marks `PASS` with `p99_spike_watch`); else `PASS`.
@@ -102,6 +106,6 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 
 - **`v0.1.0`** *(released 2026-12-31)* — Phase 1 complete: Contracts, Schema & Replay Harness.
 - **`v0.2.0`** *(released 2027-01-01)* — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
-- **`v0.3.0`** — Phase 3 complete: Control Plane & Gate Engine.
+- **`v0.3.0`** *(released 2027-01-01)* — Phase 3 complete: Control Plane & Gate Engine.
 - **`v0.4.0`** — Phase 4 complete: Cutover Console & Demo Benchmark.
 - **`v1.0.0`** — Release-ready, documented, benchmarked DriftGuard.
