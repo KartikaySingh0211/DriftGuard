@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Phase 4 release — **Cutover Console & Reproducible Proof** (Sub-Phases 4.1 & 4.2).
+
+### Added
+- **Sub-Phase 4.2 — End-to-End Migration Benchmark & Release Package:**
+  - Added synthetic benchmark fixtures (non-production only): stdlib Python baseline [`examples/orders-python/server.py`](./examples/orders-python/server.py) and zero-crate multi-stage Dockerized Rust candidate [`examples/orders-rust/`](./examples/orders-rust/) (`rust:1.86-alpine` → `alpine:3.21`, non-root `USER 10001:10001`, startup-only `ORDERS_FAULT_MODE` allowlist, bounded `ORDERS_HANG_MS <= 10000`, `34/34` negative HTTP checks).
+  - Added one-command Node.js end-to-end orchestration harness [`scripts/demo-e2e.mjs`](./scripts/demo-e2e.mjs) (`npm run demo`, [`Makefile`](./Makefile) `make demo`) using `shell: false`, CSPRNG ephemeral secrets, loopback-only binds, hardened container flags (`--cap-drop=ALL`, `--read-only`, `--security-opt=no-new-privileges:true`, `--tmpfs /tmp:rw,noexec,nosuid,size=16m`, `--memory=256m`, `--cpus=1`, `--pids-limit=128`), least-privilege `driftguard_writer`, secret-scrubbed report guards, and `try/finally` + signal teardown.
+  - Verified full-stack run (`18.3s`, exit `0`, `result: "PASS"`) across all 5 scenarios (`healthy_parity`, `rounding_drift`, `http_500_spike`, `db_row_mismatch` with real `hmac-sha256` `computeRowFingerprint` divergence below `min_sample_size: 20`, and `candidate_hang` baseline p99 `14.35` ms vs. `2000` ms hang / `200` ms timeout) plus live production `@driftguard/console` (`next start`) + control plane + PostgreSQL 16 verification (`homeStatus: 200`, `uniqueNonceCsp: true`, `healthStatus: 200`, `migrationsCount: 5`, `roundingDriftTraceCount: 20`, `dbDriftRollbackVisible: true`, `missingCsrfRollbackStatus: 403`).
+  - Published sanitized benchmark output [`docs/benchmarks/phase-4.2-e2e-results.json`](./docs/benchmarks/phase-4.2-e2e-results.json) and benchmark + "Why DriftGuard vs. Alternatives" documentation in [`docs/benchmarks/README.md`](./docs/benchmarks/README.md).
+  - Added ADR documenting runtime selection, Dockerized Rust candidate, harness orchestration, startup-only fault injection, `db_row_mismatch` design, out-of-scope rules, and rollback in [`docs/adr/0009-e2e-migration-benchmark-and-demo-harness.md`](./docs/adr/0009-e2e-migration-benchmark-and-demo-harness.md).
+- **Sub-Phase 4.1 — Operator Console UI (`@driftguard/console`):**
+  - Added [`apps/console/`](./apps/console/) built with Next.js `16.5.3` (App Router, Turbopack), React `19.2.9`, Tailwind CSS `4.3.5`, and `@tailwindcss/postcss` `4.3.5` (upgraded from Next.js `15.5.31` to resolve bundled `postcss` advisories; `npm audit --omit=dev` reports `0` vulnerabilities).
+  - Implemented 11 server-only BFF route files under `apps/console/src/app/api/**` (`GET /api/health`, `GET /api/migrations`, `GET /api/migrations/:id`, `GET /api/migrations/:id/drift-summary`, `GET /api/migrations/:id/traces`, `GET /api/migrations/:id/traces/:traceKey/mutations`, `GET/POST /api/migrations/:id/policies`, `GET /api/migrations/:id/gates`, `POST /api/migrations/:id/gates/evaluate`, `POST /api/migrations/:id/rollback`, `POST /api/migrations/:id/gates/override`), explicitly excluding `POST /v1/ingest/correlation` and proxy Admin `/policy`.
+  - Implemented hardened direct `node:http` / `node:https` upstream client [`apps/console/src/lib/upstream-transport.ts`](./apps/console/src/lib/upstream-transport.ts) (`agent: false`, zero redirects, zero retries, hard timeout `1,000..30,000` ms, strict header allowlist, `1 MiB` / `16 MiB` response caps, `res.complete && !truncated`, `SafeErrorEnvelope` pass-through) and lazy fail-closed config loader (`503 CONFIG_ERROR` on invalid/missing env vars).
+  - Added per-request CSPRNG CSP nonces and baseline security headers in [`apps/console/src/proxy.ts`](./apps/console/src/proxy.ts) (`script-src 'self' 'nonce-...' 'strict-dynamic'`, zero `'unsafe-eval'` in production, `default-src 'none'` on `/api/**`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store`, `poweredByHeader: false`).
+  - Added in-handler CSRF protection on all 4 mutating `POST` routes (`Sec-Fetch-Site`, exact `Origin` matching `DRIFTGUARD_CONSOLE_ORIGIN` enforcing `https:` for non-loopback hosts, `X-Console-Action: 1`, `Content-Type: application/json`, omitted/`identity` `Content-Encoding`, `<= 16,384` B streamed body cap) ordered strictly before UUID/body checks (`403` before `400`).
+  - Built browser-safe validation module [`apps/console/src/lib/validation.ts`](./apps/console/src/lib/validation.ts) (standalone [`tsconfig.lib.json`](./apps/console/tsconfig.lib.json)), single-flight bounded polling (`10s` default, `5s` min, pauses when `document.hidden`, halts on `401`/`403`, honors `Retry-After` on `429`, `AbortController` cleanup), and explicit operator confirmation dialogs (`ROLLBACK` typed confirmation with atomic side-effect list, `PASS` override disabled on `rolled_back`/`ROLLBACK`/`gateFetchFailed`, append-only policy disclaimer + secondary `allowLiveWrites` confirm, reserved `"auto-gate"` rejection).
+  - Added test suites `test/security-and-validation.test.mjs` and `test/bundle-check.test.mjs` (`24/24` passing, including `.next/static/` secret-isolation checks), bringing workspace `npm test` to `244 pass, 0 fail, 1 skip`, plus a `29/29 PASS` live `next start` mock-upstream smoke test.
+  - Added ADR documenting BFF, polling, Next.js `16.5.3` CSP nonce, direct transport, CSRF, validation packaging, confirmations, trade-offs, and rollback in [`docs/adr/0008-operator-console-bff-and-ui-architecture.md`](./docs/adr/0008-operator-console-bff-and-ui-architecture.md).
+
+### Changed
+- Added `"demo": "node scripts/demo-e2e.mjs"` to root `package.json`.
+- Fixed `REST / SSE` diagram labels in [`README.md`](./README.md) and [`docs/architecture.md`](./docs/architecture.md) to `REST (HTTP Polling)` matching [ADR-0008](./docs/adr/0008-operator-console-bff-and-ui-architecture.md).
+- Updated [`README.md`](./README.md), [`docs/architecture.md`](./docs/architecture.md), and [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md) with Phase 4.2 demo harness instructions, verified benchmark summary, "Why DriftGuard vs. Alternatives", ADR-0009, rollback-drill pointer, deferred-items transparency, and checked-off Sub-Phase 4.2.
+- Updated root `package.json` `build` and `typecheck` scripts to cover all 6 workspaces (`contracts` → `emitter` → `diff` → `proxy` → `control-plane` → `console`).
+- Updated [`docs/api-contracts.md`](./docs/api-contracts.md), [`docs/architecture.md`](./docs/architecture.md), [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md), and [`README.md`](./README.md) with `@driftguard/console` BFF routes, env vars, security boundaries, runbook troubleshooting, verified outputs (`244 pass, 0 fail, 1 skip`; `29/29` live smoke test), ADR-0008, and checked-off Sub-Phase 4.1.
+
 ## [0.3.0] - 2027-01-01
 
 Phase 3 release — **Control Plane & Gate Engine** (Sub-Phases 3.1 & 3.2).
@@ -107,5 +135,5 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 - **`v0.1.0`** *(released 2026-12-31)* — Phase 1 complete: Contracts, Schema & Replay Harness.
 - **`v0.2.0`** *(released 2027-01-01)* — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
 - **`v0.3.0`** *(released 2027-01-01)* — Phase 3 complete: Control Plane & Gate Engine.
-- **`v0.4.0`** — Phase 4 complete: Cutover Console & Demo Benchmark.
+- **`v0.4.0`** *(released 2027-01-01)* — Phase 4 complete: Cutover Console & Demo Benchmark.
 - **`v1.0.0`** — Release-ready, documented, benchmarked DriftGuard.
