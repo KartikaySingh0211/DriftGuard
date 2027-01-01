@@ -17,12 +17,17 @@
 import { performance } from "node:perf_hooks";
 import {
   CONTROL_CHAR_PATTERN,
+  GATE_DECISIONS,
   MAX_INGEST_PAYLOAD_BYTES,
   MAX_ROUTE_PATTERN_LENGTH,
   PARITY_STATUSES,
+  PROTOTYPE_POLLUTION_KEYS,
   ROUTE_FORBIDDEN_CHAR_PATTERN,
   validateIngestionBatch,
+  type CutoverPolicyRow,
   type DbMutationEventRow,
+  type GateDecision,
+  type GateEvaluationRow,
   type IngestionBatchResponse,
   type MigrationRow,
   type ParityStatus,
@@ -49,6 +54,14 @@ import {
 import { DatabaseService } from "./database.service.js";
 import { ControlPlaneHttpError, setRequestId } from "./errors.js";
 import {
+  GateService,
+  type CreatePolicyInput,
+  type EvaluateGateOptions,
+  type GateEvaluationResponse,
+  type ManualOverrideInput,
+  type ManualRollbackInput,
+} from "./gate.service.js";
+import {
   assertValidTraceKey,
   assertValidUuid,
   buildRawHeaderMap,
@@ -70,7 +83,11 @@ import {
   PRE_AUTH_RATE_LIMITER,
 } from "./rate-limiter.js";
 
+export const MAX_CONTROL_BODY_BYTES = 16_384 as const;
+
 const PARITY_STATUS_SET: ReadonlySet<string> = new Set(PARITY_STATUSES);
+const GATE_DECISION_SET: ReadonlySet<string> = new Set(GATE_DECISIONS);
+const EMPTY_QUERY_KEYS: ReadonlySet<string> = new Set();
 const PAGINATION_QUERY_KEYS: ReadonlySet<string> = new Set(["limit", "offset"]);
 const TRACE_LIST_QUERY_KEYS: ReadonlySet<string> = new Set([
   "limit",
@@ -79,6 +96,202 @@ const TRACE_LIST_QUERY_KEYS: ReadonlySet<string> = new Set([
   "driftDetected",
   "routePattern",
 ]);
+
+const CREATE_POLICY_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "shadowPercent",
+  "canaryPercent",
+  "allowLiveWrites",
+  "minSampleSize",
+  "windowSeconds",
+  "minParityRate",
+  "hardParityFloor",
+  "maxErrorRateDelta",
+  "maxP99Ratio",
+  "maxDbDriftEvents",
+]);
+const CREATE_POLICY_REQUIRED_KEYS: readonly string[] = [
+  "shadowPercent",
+  "canaryPercent",
+  "allowLiveWrites",
+  "minSampleSize",
+  "windowSeconds",
+  "minParityRate",
+  "hardParityFloor",
+  "maxErrorRateDelta",
+  "maxP99Ratio",
+  "maxDbDriftEvents",
+];
+
+const EVALUATE_GATE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "windowStart",
+  "windowEnd",
+]);
+const ROLLBACK_ALLOWED_KEYS: ReadonlySet<string> = new Set(["reason", "label"]);
+const OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "decision",
+  "reason",
+  "label",
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+function assertNoPrototypePollution(root: unknown): void {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [root];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current !== "object" || current === null) {
+      continue;
+    }
+    if (seen.has(current)) {
+      throw new ControlPlaneHttpError(
+        400,
+        "INVALID_PAYLOAD",
+        "Payload must not contain circular references.",
+      );
+    }
+    seen.add(current);
+
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (PROTOTYPE_POLLUTION_KEYS.has(key)) {
+        throw new ControlPlaneHttpError(
+          400,
+          "PROTOTYPE_POLLUTION_REJECTED",
+          "Forbidden key rejected in request payload.",
+        );
+      }
+    }
+
+    if (Array.isArray(current)) {
+      for (let i = 0; i < current.length; i += 1) {
+        stack.push(current[i]);
+      }
+    } else {
+      const record = current as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        stack.push(record[key]);
+      }
+    }
+  }
+}
+
+function assertStrictPlainObject(
+  value: unknown,
+  allowedKeys: ReadonlySet<string>,
+  requiredKeys: readonly string[] = [],
+): Record<string, unknown> {
+  assertNoPrototypePollution(value);
+  if (!isPlainObject(value)) {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      "Request body must be a JSON object.",
+    );
+  }
+  for (const key of Object.keys(value)) {
+    if (!allowedKeys.has(key)) {
+      throw new ControlPlaneHttpError(
+        400,
+        "INVALID_PAYLOAD",
+        "Request body contains an unsupported property.",
+      );
+    }
+  }
+  for (let i = 0; i < requiredKeys.length; i += 1) {
+    const required = requiredKeys[i];
+    if (
+      required !== undefined &&
+      !Object.prototype.hasOwnProperty.call(value, required)
+    ) {
+      throw new ControlPlaneHttpError(
+        400,
+        "INVALID_PAYLOAD",
+        `Missing required property '${required}'.`,
+      );
+    }
+  }
+  return value;
+}
+
+function isGateDecision(value: unknown): value is GateDecision {
+  return typeof value === "string" && GATE_DECISION_SET.has(value);
+}
+
+function requireNumber(body: Record<string, unknown>, key: string): number {
+  const value = body[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      `${key} must be a finite number.`,
+    );
+  }
+  return value;
+}
+
+function requireBoolean(body: Record<string, unknown>, key: string): boolean {
+  const value = body[key];
+  if (typeof value !== "boolean") {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      `${key} must be a boolean.`,
+    );
+  }
+  return value;
+}
+
+function requireString(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value !== "string") {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      `${key} must be a string.`,
+    );
+  }
+  return value;
+}
+
+function optionalString(
+  body: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = body[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      `${key} must be a string.`,
+    );
+  }
+  return value;
+}
+
+function requireGateDecision(
+  body: Record<string, unknown>,
+  key: string,
+): GateDecision {
+  const value = body[key];
+  if (!isGateDecision(value)) {
+    throw new ControlPlaneHttpError(
+      400,
+      "INVALID_PAYLOAD",
+      `${key} must be 'PASS', 'HOLD', or 'ROLLBACK'.`,
+    );
+  }
+  return value;
+}
 
 @Controller("v1")
 export class ControlPlaneController {
@@ -91,6 +304,8 @@ export class ControlPlaneController {
     private readonly db: DatabaseService,
     @Inject(CorrelationRepository)
     private readonly repository: CorrelationRepository,
+    @Inject(GateService)
+    private readonly gateService: GateService,
     @Inject(StructuredLogger)
     private readonly logger: StructuredLogger,
     @Inject(PRE_AUTH_RATE_LIMITER)
@@ -153,6 +368,32 @@ export class ControlPlaneController {
     return { principal, requestId };
   }
 
+  private async authenticateControlWriteRequest(
+    req: Request,
+    res: Response,
+  ): Promise<{
+    principal: AuthPrincipal;
+    requestId: string;
+    parsed: unknown;
+  }> {
+    const { rawHeaderMap, requestId, clientIp } = this.prepareRequest(req);
+    this.enforcePreAuthLimit(clientIp);
+    validatePreParseHeaders(rawHeaderMap, requestId, MAX_CONTROL_BODY_BYTES);
+    const rawBody = await readRawBodyBounded(req, MAX_CONTROL_BODY_BYTES, res);
+    const principal = this.authService.authenticate(
+      rawHeaderMap,
+      rawBody,
+      req.url,
+      requestId,
+    );
+    this.enforcePostAuthLimit(principal);
+    parseAllowlistedQueryParams(req.url, EMPTY_QUERY_KEYS);
+    const text = decodeUtf8Strict(rawBody);
+    const parsed = parseJsonStrict(text);
+    rejectNullBytesAndLoneSurrogates(parsed);
+    return { principal, requestId, parsed };
+  }
+
   @Get("healthz")
   public async healthz(
     @Res({ passthrough: true }) res: Response,
@@ -202,6 +443,7 @@ export class ControlPlaneController {
 
     const batch = validation.value;
     // Always enforce scope BEFORE DB existence check (403 before 404).
+    this.authService.assertScope(principal, "ingest");
     this.authService.assertMigrationScope(principal, batch.migrationId);
 
     const result = await this.repository.ingestBatch(
@@ -232,6 +474,7 @@ export class ControlPlaneController {
   @Get("migrations")
   public async listMigrations(@Req() req: Request): Promise<{ migrations: MigrationRow[] }> {
     const { principal } = this.authenticateReadRequest(req);
+    this.authService.assertScope(principal, "read");
     const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
     const pagination = parsePagination(query);
     const migrations = await this.repository.listMigrations(
@@ -249,6 +492,7 @@ export class ControlPlaneController {
     const { principal } = this.authenticateReadRequest(req);
     const migrationId = assertValidUuid(rawId, "migrationId");
     // 403 before 404.
+    this.authService.assertScope(principal, "read");
     this.authService.assertMigrationScope(principal, migrationId);
 
     const migration = await this.repository.getMigrationById(migrationId);
@@ -266,6 +510,7 @@ export class ControlPlaneController {
     const { principal } = this.authenticateReadRequest(req);
     const migrationId = assertValidUuid(rawId, "migrationId");
     // 403 before 404.
+    this.authService.assertScope(principal, "read");
     this.authService.assertMigrationScope(principal, migrationId);
 
     const query = parseAllowlistedQueryParams(req.url, TRACE_LIST_QUERY_KEYS);
@@ -342,6 +587,7 @@ export class ControlPlaneController {
     const migrationId = assertValidUuid(rawId, "migrationId");
     const traceKey = assertValidTraceKey(rawTraceKey);
     // 403 before 404.
+    this.authService.assertScope(principal, "read");
     this.authService.assertMigrationScope(principal, migrationId);
 
     const mutations = await this.repository.listTraceMutations(
@@ -359,8 +605,177 @@ export class ControlPlaneController {
     const { principal } = this.authenticateReadRequest(req);
     const migrationId = assertValidUuid(rawId, "migrationId");
     // 403 before 404.
+    this.authService.assertScope(principal, "read");
     this.authService.assertMigrationScope(principal, migrationId);
 
     return this.repository.getDriftSummary(migrationId);
+  }
+
+  @Get("migrations/:id/policies")
+  public async listPolicies(
+    @Req() req: Request,
+    @Param("id") rawId: string,
+  ): Promise<{ policies: CutoverPolicyRow[] }> {
+    const { principal } = this.authenticateReadRequest(req);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "read");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
+    const pagination = parsePagination(query);
+    const policies = await this.gateService.listPolicies(
+      migrationId,
+      pagination,
+    );
+    return { policies };
+  }
+
+  @Post("migrations/:id/policies")
+  @HttpCode(201)
+  public async createPolicy(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") rawId: string,
+  ): Promise<CutoverPolicyRow> {
+    const { principal, requestId, parsed } =
+      await this.authenticateControlWriteRequest(req, res);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "policy_write");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const body = assertStrictPlainObject(
+      parsed,
+      CREATE_POLICY_ALLOWED_KEYS,
+      CREATE_POLICY_REQUIRED_KEYS,
+    );
+
+    const input: CreatePolicyInput = {
+      shadowPercent: requireNumber(body, "shadowPercent"),
+      canaryPercent: requireNumber(body, "canaryPercent"),
+      allowLiveWrites: requireBoolean(body, "allowLiveWrites"),
+      minSampleSize: requireNumber(body, "minSampleSize"),
+      windowSeconds: requireNumber(body, "windowSeconds"),
+      minParityRate: requireNumber(body, "minParityRate"),
+      hardParityFloor: requireNumber(body, "hardParityFloor"),
+      maxErrorRateDelta: requireNumber(body, "maxErrorRateDelta"),
+      maxP99Ratio: requireNumber(body, "maxP99Ratio"),
+      maxDbDriftEvents: requireNumber(body, "maxDbDriftEvents"),
+    };
+
+    return this.gateService.createPolicy(
+      migrationId,
+      input,
+      principal,
+      requestId,
+    );
+  }
+
+  @Get("migrations/:id/gates")
+  public async listGates(
+    @Req() req: Request,
+    @Param("id") rawId: string,
+  ): Promise<{ evaluations: GateEvaluationRow[] }> {
+    const { principal } = this.authenticateReadRequest(req);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "read");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
+    const pagination = parsePagination(query);
+    const evaluations = await this.gateService.listGates(
+      migrationId,
+      pagination,
+    );
+    return { evaluations };
+  }
+
+  @Post("migrations/:id/gates/evaluate")
+  @HttpCode(201)
+  public async evaluateGate(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") rawId: string,
+  ): Promise<GateEvaluationResponse> {
+    const { principal, requestId, parsed } =
+      await this.authenticateControlWriteRequest(req, res);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "gate_evaluate");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const body = assertStrictPlainObject(parsed, EVALUATE_GATE_ALLOWED_KEYS);
+    const windowStart = optionalString(body, "windowStart");
+    const windowEnd = optionalString(body, "windowEnd");
+    const options: EvaluateGateOptions = {
+      ...(windowStart !== undefined ? { windowStart } : {}),
+      ...(windowEnd !== undefined ? { windowEnd } : {}),
+    };
+
+    return this.gateService.evaluateMigrationGate(
+      migrationId,
+      options,
+      requestId,
+    );
+  }
+
+  @Post("migrations/:id/rollback")
+  @HttpCode(200)
+  public async rollbackMigration(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") rawId: string,
+  ): Promise<GateEvaluationResponse> {
+    const { principal, requestId, parsed } =
+      await this.authenticateControlWriteRequest(req, res);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "rollback");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const body = assertStrictPlainObject(parsed, ROLLBACK_ALLOWED_KEYS, [
+      "reason",
+    ]);
+    const label = optionalString(body, "label");
+    const input: ManualRollbackInput = {
+      reason: requireString(body, "reason"),
+      ...(label !== undefined ? { label } : {}),
+    };
+
+    return this.gateService.manualRollback(
+      migrationId,
+      input,
+      principal,
+      requestId,
+    );
+  }
+
+  @Post("migrations/:id/gates/override")
+  @HttpCode(201)
+  public async overrideGate(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") rawId: string,
+  ): Promise<GateEvaluationResponse> {
+    const { principal, requestId, parsed } =
+      await this.authenticateControlWriteRequest(req, res);
+    const migrationId = assertValidUuid(rawId, "migrationId");
+    this.authService.assertScope(principal, "override");
+    this.authService.assertMigrationScope(principal, migrationId);
+
+    const body = assertStrictPlainObject(parsed, OVERRIDE_ALLOWED_KEYS, [
+      "decision",
+      "reason",
+    ]);
+    const label = optionalString(body, "label");
+    const input: ManualOverrideInput = {
+      decision: requireGateDecision(body, "decision"),
+      reason: requireString(body, "reason"),
+      ...(label !== undefined ? { label } : {}),
+    };
+
+    return this.gateService.manualOverride(
+      migrationId,
+      input,
+      principal,
+      requestId,
+    );
   }
 }

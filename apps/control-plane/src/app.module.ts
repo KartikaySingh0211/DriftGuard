@@ -10,12 +10,15 @@ import { ControlPlaneController } from "./control-plane.controller.js";
 import { CorrelationRepository } from "./correlation.repository.js";
 import { DatabaseService } from "./database.service.js";
 import { SafeExceptionFilter } from "./errors.js";
+import { GateWorkerService } from "./gate-worker.service.js";
+import { GateService } from "./gate.service.js";
 import { StructuredLogger } from "./logger.js";
 import {
   BoundedRateLimiter,
   POST_AUTH_RATE_LIMITER,
   PRE_AUTH_RATE_LIMITER,
 } from "./rate-limiter.js";
+import { RollbackWebhookClient } from "./rollback-webhook.js";
 
 const ONE_MINUTE_MS = 60_000;
 
@@ -34,6 +37,9 @@ export class ControlPlaneAppModule {
         DatabaseService,
         AuthService,
         CorrelationRepository,
+        RollbackWebhookClient,
+        GateService,
+        GateWorkerService,
         {
           provide: PRE_AUTH_RATE_LIMITER,
           useFactory: (cfg: ControlPlaneConfig): BoundedRateLimiter =>

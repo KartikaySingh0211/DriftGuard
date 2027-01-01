@@ -1,6 +1,6 @@
 # DriftGuard API Contracts
 
-> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`) and Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md)). `POST /v1/migrations/:id/rollback`, sliding-window gate FSM evaluation, and the live `LISTEN/NOTIFY` collector remain **planned for Phase 3.2 / future ops**.
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`), Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`), and Phase 3.2 policy, sliding-window gate FSM, rollback, and override endpoints (`GET/POST /v1/migrations/:id/policies`, `GET /v1/migrations/:id/gates`, `POST /v1/migrations/:id/gates/evaluate`, `POST /v1/migrations/:id/rollback`, `POST /v1/migrations/:id/gates/override`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md) and [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)). The live `LISTEN/NOTIFY` collector daemon, Next.js operator console (Phase 4.1), and end-to-end demo harness (Phase 4.2) remain **planned**.
 
 Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
 
@@ -39,6 +39,10 @@ Service-to-service requests authenticate using HMAC-SHA256 headers (verified by 
 - **Strict HMAC-over-Bearer precedence (`hasAnyDriftGuardHeader`):** `parseAuthMode` inspects raw duplicate-preserving headers case-insensitively. If **any** `x-driftguard-*` header is present — including typos, incomplete headers, duplicate headers, or non-auth custom headers such as `X-DriftGuard-Extra` — HMAC mode is selected exclusively with **zero fallback** to `Authorization: Bearer ...`. Duplicate/array header values are rejected as ambiguous (`401`).
 - **Global query-string & cookie token rejection:** `AuthService.authenticate` rejects query-string token parameters (`token`, `accesstoken`, `access_token`, `auth`, `authorization`, `bearer`, `apikey`, `api_key`, `key`, `jwt`, `sig`, `signature`, `secret`, or invalid percent-encoding) and cookie-carried auth tokens (`token`, `access_token`, `accesstoken`, `bearer`, `authorization`, `auth`, `jwt`, `session`, `session_id`, `api_key`, `apikey`) globally with `401 UNAUTHORIZED`.
 - **Bearer token verification:** Implemented in `@driftguard/control-plane` (`AuthService`). Bearer tokens are **never** stored in plaintext; `DRIFTGUARD_BEARER_TOKEN_HASHES_JSON` accepts only 64-character lowercase SHA-256 hex digests. Incoming tokens are hashed with SHA-256 and compared against **all** active 32-byte digests using `crypto.timingSafeEqual` (no early break). Single `Authorization: Bearer <token>` header required (no internal whitespace).
+- **Principal action scopes (`PRINCIPAL_SCOPES`):** Every credential carries explicit `scopes` checked via `AuthService.assertScope` strictly before DB existence lookups (`403 FORBIDDEN` before `404 NOT_FOUND`):
+  - Allowed scopes: `"ingest"`, `"read"`, `"gate_evaluate"`, `"policy_write"`, `"rollback"`, `"override"`.
+  - **HMAC keys** default to `["ingest", "read"]` (`DEFAULT_HMAC_SCOPES`) and are **hard-restricted** to `["ingest", "read"]`; configuring any mutation scope on an HMAC key fails startup validation.
+  - **Bearer tokens** default to `["read", "gate_evaluate", "policy_write", "rollback", "override"]` (`DEFAULT_BEARER_SCOPES`).
 - **Per-migration authorization (`403` before `404`):** Every credential is bound to `migrationIds` (explicit UUID list or `["*"]`). `assertMigrationScope` runs strictly before any database existence lookup, returning `403 FORBIDDEN` for out-of-scope UUIDs without leaking whether a migration exists.
 - **TLS 1.2+ requirement on `GET` HMAC reads:** Read endpoints (`GET /v1/migrations*`) verify HMAC signatures over `Buffer.alloc(0)` (`<timestamp>\n<keyId>\n`) without binding HTTP method, path, or query string. Deployments MUST terminate **TLS 1.2+** before the control plane (method/path/query-bound `v2=` signing or Bearer-only reads are deferred to a future ADR).
 
@@ -524,6 +528,80 @@ Implemented in [`apps/control-plane/src/control-plane.controller.ts`](../apps/co
 
 ---
 
-## Planned Control-Plane Endpoints (Phase 3.2 — Not Yet Implemented)
+## Policies, Gate Evaluations, Rollback & Override Endpoints (Phase 3.2)
 
-- `POST /v1/migrations/:id/rollback` — Manual rollback trigger and audit entry (referenced in [`docs/runbooks/rollback-and-drift.md`](runbooks/rollback-and-drift.md)), plus sliding-window gate FSM evaluation and policy mutation endpoints.
+Implemented in [`apps/control-plane/src/control-plane.controller.ts`](../apps/control-plane/src/control-plane.controller.ts), [`gate.service.ts`](../apps/control-plane/src/gate.service.ts), [`gate-evaluator.ts`](../apps/control-plane/src/gate-evaluator.ts), [`gate-worker.service.ts`](../apps/control-plane/src/gate-worker.service.ts), and [`rollback-webhook.ts`](../apps/control-plane/src/rollback-webhook.ts) (see [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)).
+
+- **Request body limit (`POST` routes):** `MAX_CONTROL_BODY_BYTES = 16,384` (`16 KiB`). All `POST` control endpoints require `Content-Type: application/json`, omitted or `identity` `Content-Encoding` (`415`), empty query string (`400`), fatal UTF-8 decode, strict JSON object matching exact allowlisted keys (`additionalProperties: false`), NUL/lone-surrogate rejection, and prototype-pollution rejection (`400`).
+- **Actor binding & reason redaction:** `created_by` and `override_actor` are derived from the authenticated principal via `AuthService.bindActor` (optional `label` produces `<principalId> (<scrubbedLabel>)`, max `128` chars; `"auto-gate"` is reserved for automated evaluations and rejected with `400 INVALID_PAYLOAD`). Manual `reason` strings must be `10..1,000` characters (`MIN_OVERRIDE_REASON_LENGTH = 10`, `MAX_OVERRIDE_REASON_LENGTH = 1000`), contain zero C0/C1 control characters, NUL bytes, or lone surrogates, and are scrubbed via `redactStringValue` + UTF-16-safe truncation before persistence.
+- **Authorization order:** All routes enforce `assertScope` and `assertMigrationScope` strictly before database existence lookups (`403 FORBIDDEN` before `404 NOT_FOUND`). HMAC keys are hard-restricted to `["ingest", "read"]` and cannot invoke any `POST` policy, gate, rollback, or override route.
+
+| Method & Path | Required Scope | Query / Body | Success Response | Key Behavior & Error Rules |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /v1/migrations/:id/policies` | `read` | Query: `limit`, `offset` | `200 { "policies": CutoverPolicyRow[] }` | Ordered `version DESC, id DESC`; `403` before `404`. |
+| `POST /v1/migrations/:id/policies` | `policy_write` | Body (`<= 16 KiB`): all 10 required policy fields | `201 CutoverPolicyRow` | Append-only (`version = COALESCE(MAX(version), 0) + 1`). Leaves `migrations` row **unchanged**. Enforces `shadowPercent`/`canaryPercent` in `0..100`, `shadowPercent + canaryPercent <= 100`, `!(allowLiveWrites && shadowPercent > 0)`, `minSampleSize` in `1..2147483647`, `windowSeconds` in `10..86400`, `minParityRate`/`maxErrorRateDelta` in `0..1`, `hardParityFloor` in `0..minParityRate`, `maxP99Ratio` in `1..9999.99` (`NUMERIC(6,2)` max), and `maxDbDriftEvents` in `0..2147483647` (`422 POLICY_VIOLATION` on out-of-range/cross-column violation). |
+| `GET /v1/migrations/:id/gates` | `read` | Query: `limit`, `offset` | `200 { "evaluations": GateEvaluationRow[] }` | Ordered `evaluated_at DESC, id DESC`; `403` before `404`. |
+| `POST /v1/migrations/:id/gates/evaluate` | `gate_evaluate` | Body (`<= 16 KiB`): optional `windowStart`, `windowEnd` (strict ISO-8601 w/ tz) | `201 GateEvaluationResponse` | Evaluates latest policy window (`windowEnd - windowStart` in `(0, 86400s]`). Persists `is_override: false`, `override_actor: null`, `override_reason: null`. On `ROLLBACK`, atomically resets `migrations` (`status = 'rolled_back', shadow_percent = 0, canary_percent = 0, allow_live_writes = false`) and fires post-commit proxy webhook. Returns `{ evaluation, migrationStatus, webhookStatus? }`. |
+| `POST /v1/migrations/:id/rollback` | `rollback` | Body (`<= 16 KiB`): required `reason` (`10..1000`), optional `label` | `200 GateEvaluationResponse` | Records `decision: "ROLLBACK"`, `is_override: true`, bound `override_actor`, redacted `override_reason`. Atomically resets `migrations` (`status = 'rolled_back', shadow_percent = 0, canary_percent = 0, allow_live_writes = false`) and fires post-commit proxy webhook. Returns `{ evaluation, migrationStatus: "rolled_back", webhookStatus }`. |
+| `POST /v1/migrations/:id/gates/override` | `override` | Body (`<= 16 KiB`): required `decision` (`"PASS"` \| `"HOLD"` \| `"ROLLBACK"`), `reason` (`10..1000`), optional `label` | `201 GateEvaluationResponse` | Records `is_override: true`. Rejects `decision: "PASS"` with `422 POLICY_VIOLATION` when `migration.status === "rolled_back"` **or** the latest evaluation (override or auto) has `decision === "ROLLBACK"`. On `ROLLBACK`, resets `migrations` and fires post-commit proxy webhook. |
+
+### `GateEvaluationResponse` Example (`POST /v1/migrations/:id/rollback`)
+
+```json
+{
+  "evaluation": {
+    "id": "2d9c6e2f-8d40-4a8e-9b5a-6b1a2c3d4e5f",
+    "migration_id": "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab",
+    "policy_id": "7a4e1f9c-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+    "window_start": "2027-01-01T07:30:00.000Z",
+    "window_end": "2027-01-01T07:35:00.000Z",
+    "sample_count": 42,
+    "parity_rate": "0.9524",
+    "error_rate_delta": "0.0238",
+    "p99_ratio": "1.180",
+    "db_drift_count": 1,
+    "decision": "ROLLBACK",
+    "reason": "Manual emergency rollback after customer order total mismatch",
+    "is_override": true,
+    "override_actor": "ops-admin (oncall-primary)",
+    "override_reason": "Manual emergency rollback after customer order total mismatch",
+    "evaluated_at": "2027-01-01T07:35:00.123Z"
+  },
+  "migrationStatus": "rolled_back",
+  "webhookStatus": "succeeded"
+}
+```
+
+### Outbound Proxy Rollback Webhook (`RollbackWebhookClient`)
+
+Triggered **strictly after** PostgreSQL commits a `ROLLBACK` evaluation (automated, manual, or override).
+
+- **Target:** `PUT <validatedOrigin>/policy` with JSON body `{"shadowPercent":0,"canaryPercent":0}`.
+- **Transport:** Direct `node:http` / `node:https` with `agent: false` (ignores `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`), zero retries, zero redirects (`3xx` treated as `"failed"`), bounded response read (`<= 4,096` bytes; truncated or `!res.complete` responses treated as `"failed"`).
+- **Headers sent:**
+  - `Content-Type: application/json`
+  - `Content-Length: 37`
+  - `X-DriftGuard-Actor: gate-engine`
+  - `X-DriftGuard-Migration-Id: <migrationId>`
+  - `X-DriftGuard-Evaluation-Id: <evaluationId>`
+  - `Connection: close`
+  - `Authorization: Bearer <DRIFTGUARD_PROXY_ADMIN_TOKEN>` (when configured)
+- **Result status (`webhookStatus`):** `"succeeded"` (only when `res.complete === true`, `!truncated`, and HTTP `200..299`), `"failed"` (timeout, redirect, `4xx`/`5xx`, truncated/incomplete response, or network error), or `"skipped"` (when `DRIFTGUARD_PROXY_ADMIN_URL` is unset).
+
+### Control-Plane Gate & Webhook Environment Variables (Phase 3.2)
+
+| Environment Variable | Default | Allowed Range / Rules |
+| :--- | :--- | :--- |
+| `DRIFTGUARD_PROXY_ADMIN_URL` | Unset (webhook skipped) | Valid `http://` or `https://` **origin** URL (no userinfo, query, fragment, or sub-path; port `1..65535`). Blocks cloud metadata hosts/IPs (incl. `169.254.169.254`, `169.254.170.2`, `169.254.170.23`, `100.100.100.200`, `fd00:ec2::254`, `::ffff:0:0/96`), unspecified (`0.0.0.0/8`, `::`), and link-local (`169.254.0.0/16`, `fe80::/10`). Non-loopback hosts require `https:` **and** `DRIFTGUARD_PROXY_ADMIN_TOKEN`. |
+| `DRIFTGUARD_PROXY_ADMIN_TOKEN` | Unset | `16..512` characters, no C0/C1 control chars. Required when `DRIFTGUARD_PROXY_ADMIN_URL` targets a non-loopback host. |
+| `DRIFTGUARD_PROXY_WEBHOOK_TIMEOUT_MS` | `2500` | Integer `100..10000` ms. |
+| `DRIFTGUARD_GATE_EVAL_INTERVAL_MS` | `0` (disabled) | `0` or integer `10000..300000` ms. Enables periodic single-flight evaluation across migrations with `status IN ('shadow', 'canary')`. |
+
+> **Security note:** There is **no** environment variable to disable link-local webhook blocking (`DRIFTGUARD_ALLOW_LINK_LOCAL_WEBHOOK_FOR_TESTS` is **not** read from `process.env`). The test-only `allowLinkLocalWebhookForTests` boolean is accepted strictly programmatically in `loadControlPlaneConfig`.
+
+---
+
+## Remaining Planned Components
+
+- **Live `LISTEN/NOTIFY` collector daemon** — Planned for a future ops phase (must bind `runtimeSide` to the authenticated PostgreSQL connection source rather than trusting the `driftguard.runtime_side` GUC alone).
+- **Operator Console UI** — Planned for Phase 4.1 (Next.js App Router).

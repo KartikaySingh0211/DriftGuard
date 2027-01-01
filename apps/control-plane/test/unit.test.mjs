@@ -8,12 +8,17 @@ import {
   BoundedRateLimiter,
   ControlPlaneConfigError,
   ControlPlaneHttpError,
+  DEFAULT_BEARER_SCOPES,
+  DEFAULT_HMAC_SCOPES,
   DEFAULT_PAGINATION_LIMIT,
   DatabaseService,
   MAX_HMAC_SECRET_LENGTH,
   MAX_PAGINATION_LIMIT,
   MAX_PAGINATION_OFFSET,
+  MAX_PROXY_ADMIN_TOKEN_LENGTH,
   MIN_HMAC_SECRET_LENGTH,
+  MIN_PROXY_ADMIN_TOKEN_LENGTH,
+  PRINCIPAL_SCOPES,
   StructuredLogger,
   assertValidTraceKey,
   assertValidUuid,
@@ -28,6 +33,7 @@ import {
   toContractHeaderMap,
   validatePreParseHeaders,
 } from "../dist/index.js";
+import { safeUtf16Slice } from "../dist/logger.js";
 
 const MIGRATION_A = "11111111-1111-4111-8111-111111111111";
 const MIGRATION_B = "22222222-2222-4222-8222-222222222222";
@@ -291,6 +297,279 @@ describe("config.ts — fail-closed configuration validation", () => {
       () => loadControlPlaneConfig({ databaseUrl: VALID_DB_URL, bearerTokens: pollutedBearer }),
       (err) => err instanceof ControlPlaneConfigError && /prototype-pollution/i.test(err.message),
     );
+  });
+
+  it("validates principal scopes (defaults, custom least-privilege, deduplication, reject empty/unknown)", () => {
+    const cfg = loadControlPlaneConfig(
+      baseConfigInput({
+        hmacKeys: [
+          {
+            keyId: "dg_hmac_default",
+            secret: VALID_HMAC_SECRET,
+            migrationIds: [MIGRATION_A],
+          },
+          {
+            keyId: "dg_hmac_custom",
+            secret: VALID_HMAC_SECRET,
+            migrationIds: [MIGRATION_A],
+            scopes: ["ingest", "ingest"],
+          },
+        ],
+        bearerTokens: [
+          {
+            tokenId: "dg_bearer_default",
+            sha256Hex: VALID_BEARER_HASH,
+            migrationIds: [MIGRATION_A],
+          },
+          {
+            tokenId: "dg_bearer_ro",
+            sha256Hex: VALID_BEARER_HASH,
+            migrationIds: [MIGRATION_A],
+            scopes: ["read", "read"],
+          },
+        ],
+      }),
+    );
+
+    assert.deepEqual(cfg.hmacKeys[0].scopes, ["ingest", "read"]);
+    assert.deepEqual(cfg.hmacKeys[0].scopes, DEFAULT_HMAC_SCOPES);
+    assert.deepEqual(cfg.hmacKeys[1].scopes, ["ingest"]);
+    assert.deepEqual(cfg.bearerTokens[0].scopes, [
+      "read",
+      "gate_evaluate",
+      "policy_write",
+      "rollback",
+      "override",
+    ]);
+    assert.deepEqual(cfg.bearerTokens[0].scopes, DEFAULT_BEARER_SCOPES);
+    assert.deepEqual(cfg.bearerTokens[1].scopes, ["read"]);
+    assert.ok(PRINCIPAL_SCOPES.includes("rollback"));
+
+    for (const badScopes of [[], ["unknown_scope"], ["read", "admin"], "read", [123], [""]]) {
+      assert.throws(
+        () =>
+          loadControlPlaneConfig(
+            baseConfigInput({
+              hmacKeys: [
+                {
+                  keyId: VALID_HMAC_KEY_ID,
+                  secret: VALID_HMAC_SECRET,
+                  migrationIds: [MIGRATION_A],
+                  scopes: badScopes,
+                },
+              ],
+            }),
+          ),
+        ControlPlaneConfigError,
+        `Expected HMAC scopes rejection for ${JSON.stringify(badScopes)}`,
+      );
+
+      assert.throws(
+        () =>
+          loadControlPlaneConfig({
+            databaseUrl: VALID_DB_URL,
+            bearerTokens: [
+              {
+                tokenId: "dg_bearer_bad_scope",
+                sha256Hex: VALID_BEARER_HASH,
+                migrationIds: [MIGRATION_A],
+                scopes: badScopes,
+              },
+            ],
+          }),
+        ControlPlaneConfigError,
+        `Expected Bearer scopes rejection for ${JSON.stringify(badScopes)}`,
+      );
+    }
+
+    // HMAC keys may ONLY hold ingest/read scopes (never privileged control scopes)
+    for (const privilegedScope of ["policy_write", "rollback", "override", "gate_evaluate"]) {
+      assert.throws(
+        () =>
+          loadControlPlaneConfig(
+            baseConfigInput({
+              hmacKeys: [
+                {
+                  keyId: VALID_HMAC_KEY_ID,
+                  secret: VALID_HMAC_SECRET,
+                  migrationIds: [MIGRATION_A],
+                  scopes: ["ingest", privilegedScope],
+                },
+              ],
+            }),
+          ),
+        ControlPlaneConfigError,
+        `Expected HMAC scopes rejection for privileged scope ${privilegedScope}`,
+      );
+    }
+  });
+
+  it("enforces proxyAdminUrl SSRF protections, TLS/token requirements, and proxyAdminToken bounds", () => {
+    const validToken = "proxy-admin-token-secret-value-012345";
+
+    // Loopback HTTP allowed without token (normalized to origin)
+    const loopbackCfg = loadControlPlaneConfig(
+      baseConfigInput({ proxyAdminUrl: "http://127.0.0.1:9090" }),
+    );
+    assert.equal(loopbackCfg.proxyAdminUrl, "http://127.0.0.1:9090");
+
+    const loopbackV6Cfg = loadControlPlaneConfig(
+      baseConfigInput({ proxyAdminUrl: "http://[::1]:9090/" }),
+    );
+    assert.equal(loopbackV6Cfg.proxyAdminUrl, "http://[::1]:9090");
+
+    const localhostCfg = loadControlPlaneConfig(
+      baseConfigInput({ proxyAdminUrl: "http://localhost:9090" }),
+    );
+    assert.equal(localhostCfg.proxyAdminUrl, "http://localhost:9090");
+
+    // Non-loopback HTTPS allowed with token
+    const remoteCfg = loadControlPlaneConfig(
+      baseConfigInput({
+        proxyAdminUrl: "https://proxy-admin.internal:9443",
+        proxyAdminToken: validToken,
+      }),
+    );
+    assert.equal(remoteCfg.proxyAdminUrl, "https://proxy-admin.internal:9443");
+    assert.equal(remoteCfg.proxyAdminToken, validToken);
+
+    const rejectedUrls = [
+      "http://169.254.169.254",
+      "http://169.254.169.254.",
+      "https://169.254.169.254",
+      "http://169.254.170.2",
+      "http://100.100.100.200",
+      "http://169.254.1.1",
+      "http://[::ffff:169.254.169.254]",
+      "https://[::ffff:169.254.169.254]",
+      "http://metadata.google.internal",
+      "http://metadata.google.internal.",
+      "http://sub.metadata.google.internal",
+      "http://metadata.goog.",
+      "http://[fd00:ec2::254]",
+      "https://[fd00:ec2::254]",
+      "http://[fe80::1]",
+      "http://0.0.0.0:9090",
+      "http://[::]:9090",
+      "http://user:pass@127.0.0.1:9090",
+      "http://@127.0.0.1:9090",
+      "http://127.0.0.1:9090?foo=bar",
+      "http://127.0.0.1:9090?",
+      "http://127.0.0.1:9090#frag",
+      "http://127.0.0.1:9090#",
+      "http://127.0.0.1:9090/policy",
+      "file:///etc/passwd",
+      "ftp://127.0.0.1:9090",
+      "http://proxy-admin.internal:9090",
+      "http://10.0.0.5:9090",
+      "http://127.0.0.1:9090\n",
+      " http://127.0.0.1:9090",
+    ];
+
+    for (const badUrl of rejectedUrls) {
+      assert.throws(
+        () =>
+          loadControlPlaneConfig(
+            baseConfigInput({
+              proxyAdminUrl: badUrl,
+              proxyAdminToken: validToken,
+            }),
+          ),
+        (err) => {
+          assert.ok(err instanceof ControlPlaneConfigError);
+          assert.equal(err.message.includes(validToken), false);
+          return true;
+        },
+        `Expected proxyAdminUrl rejection for ${JSON.stringify(badUrl)}`,
+      );
+    }
+
+    // Non-loopback HTTPS without proxyAdminToken MUST fail closed
+    assert.throws(
+      () =>
+        loadControlPlaneConfig(
+          baseConfigInput({ proxyAdminUrl: "https://proxy-admin.internal:9443" }),
+        ),
+      (err) => err instanceof ControlPlaneConfigError && /proxyAdminToken/.test(err.message),
+    );
+
+    // Metadata IP (including EKS Pod Identity 169.254.170.23) remains blocked even when allowLinkLocalWebhookForTests is true
+    for (const metaUrl of [
+      "http://169.254.169.254",
+      "http://169.254.170.23",
+      "http://[::ffff:169.254.169.254]",
+      "http://[::ffff:169.254.170.23]",
+      "http://[fd00:ec2::254]",
+      "http://metadata.google.internal.",
+    ]) {
+      assert.throws(
+        () =>
+          loadControlPlaneConfig(
+            baseConfigInput({
+              proxyAdminUrl: metaUrl,
+              proxyAdminToken: validToken,
+              allowLinkLocalWebhookForTests: true,
+            }),
+          ),
+        ControlPlaneConfigError,
+      );
+    }
+
+    // loadControlPlaneConfigFromEnv ignores DRIFTGUARD_ALLOW_LINK_LOCAL_WEBHOOK_FOR_TESTS=true
+    assert.throws(
+      () =>
+        loadControlPlaneConfigFromEnv({
+          DATABASE_URL: VALID_DB_URL,
+          DRIFTGUARD_HMAC_KEYS_JSON: JSON.stringify([
+            { keyId: VALID_HMAC_KEY_ID, secret: VALID_HMAC_SECRET, migrationIds: [MIGRATION_A] },
+          ]),
+          DRIFTGUARD_PROXY_ADMIN_URL: "https://169.254.1.2:9090",
+          DRIFTGUARD_PROXY_ADMIN_TOKEN: validToken,
+          DRIFTGUARD_ALLOW_LINK_LOCAL_WEBHOOK_FOR_TESTS: "true",
+        }),
+      ControlPlaneConfigError,
+    );
+
+    // proxyAdminToken bounds and zero-echo guarantee
+    for (const badToken of [
+      "a".repeat(MIN_PROXY_ADMIN_TOKEN_LENGTH - 1),
+      "b".repeat(MAX_PROXY_ADMIN_TOKEN_LENGTH + 1),
+      "valid_token_prefix\r\nrest",
+    ]) {
+      assert.throws(
+        () =>
+          loadControlPlaneConfig(
+            baseConfigInput({ proxyAdminToken: badToken }),
+          ),
+        (err) => {
+          assert.ok(err instanceof ControlPlaneConfigError);
+          assert.equal(err.message.includes(badToken), false);
+          return true;
+        },
+      );
+    }
+  });
+
+  it("validates gateEvalIntervalMs bounds (0 or 10000..300000)", () => {
+    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 0 })).gateEvalIntervalMs, 0);
+    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 10_000 })).gateEvalIntervalMs, 10_000);
+    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 300_000 })).gateEvalIntervalMs, 300_000);
+
+    for (const bad of [-1, 1, 9_999, 300_001, 10_000.5]) {
+      assert.throws(
+        () => loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: bad })),
+        ControlPlaneConfigError,
+      );
+    }
+  });
+
+  it("safeUtf16Slice drops trailing lone high surrogate instead of splitting supplementary characters", () => {
+    const emoji = "\u{1F680}"; // 2 UTF-16 code units (rocket)
+    const s = `abc${emoji}z`; // indices: a(0) b(1) c(2) high(3) low(4) z(5)
+    assert.equal(safeUtf16Slice(s, 4), "abc");
+    assert.equal(safeUtf16Slice(s, 5), `abc${emoji}`);
+    assert.equal(safeUtf16Slice(s, 0), "");
+    assert.equal(safeUtf16Slice(s, 20), s);
   });
 });
 
@@ -751,6 +1030,7 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
       principalId: VALID_HMAC_KEY_ID,
       method: "hmac",
       migrationIds: [MIGRATION_A],
+      scopes: ["ingest", "read"],
     });
 
     const bearerHeaders = buildRawHeaderMap([
@@ -767,6 +1047,7 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
       principalId: "dg_bearer_a",
       method: "bearer",
       migrationIds: [MIGRATION_A],
+      scopes: ["read", "gate_evaluate", "policy_write", "rollback", "override"],
     });
 
     // Wrong Bearer token fails 401
@@ -863,11 +1144,35 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
     );
   });
 
+  it("assertScope enforces least-privilege action scopes and bindActor blocks 'auto-gate'", () => {
+    const hmacPrincipal = {
+      principalId: VALID_HMAC_KEY_ID,
+      method: "hmac",
+      migrationIds: [MIGRATION_A],
+      scopes: ["ingest", "read"],
+    };
+    auth.assertScope(hmacPrincipal, "ingest");
+    auth.assertScope(hmacPrincipal, "read");
+    for (const denied of ["gate_evaluate", "policy_write", "rollback", "override"]) {
+      assertHttpError(() => auth.assertScope(hmacPrincipal, denied), 403, "FORBIDDEN");
+    }
+
+    assert.equal(auth.bindActor(hmacPrincipal), VALID_HMAC_KEY_ID);
+    assert.equal(auth.bindActor(hmacPrincipal, "oncall-alice"), `${VALID_HMAC_KEY_ID} (oncall-alice)`);
+    assertHttpError(() => auth.bindActor(hmacPrincipal, "auto-gate"), 400, "INVALID_PAYLOAD");
+    assertHttpError(() => auth.bindActor(hmacPrincipal, "AUTO-GATE"), 400, "INVALID_PAYLOAD");
+    assertHttpError(() => auth.bindActor(hmacPrincipal, "auto\x00-gate"), 400, "INVALID_PAYLOAD");
+    const scrubbed = auth.bindActor(hmacPrincipal, "alice@example.com");
+    assert.equal(scrubbed.includes("alice@example.com"), false);
+    assert.match(scrubbed, /\[REDACTED:EMAIL\]/);
+  });
+
   it("assertMigrationScope enforces 403 FORBIDDEN on unauthorized migrations", () => {
     const scopedPrincipal = {
       principalId: VALID_HMAC_KEY_ID,
       method: "hmac",
       migrationIds: [MIGRATION_A],
+      scopes: ["ingest", "read"],
     };
     auth.assertMigrationScope(scopedPrincipal, MIGRATION_A);
     auth.assertMigrationScope(scopedPrincipal, MIGRATION_A.toUpperCase());
@@ -881,6 +1186,7 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
       principalId: "dg_admin",
       method: "bearer",
       migrationIds: ["*"],
+      scopes: ["read", "gate_evaluate", "policy_write", "rollback", "override"],
     };
     auth.assertMigrationScope(wildcardPrincipal, MIGRATION_B);
   });

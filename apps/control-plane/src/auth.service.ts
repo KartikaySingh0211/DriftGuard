@@ -16,7 +16,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   BEARER_PREFIX,
+  CONTROL_CHAR_GLOBAL_PATTERN,
+  MAX_OVERRIDE_ACTOR_LENGTH,
   parseAuthMode,
+  redactStringValue,
   verifyHmacHeaders,
 } from "@driftguard/contracts";
 import { Inject, Injectable } from "@nestjs/common";
@@ -25,6 +28,7 @@ import {
   type ControlPlaneConfig,
   type NormalizedBearerToken,
   type NormalizedHmacKey,
+  type PrincipalScope,
 } from "./config.js";
 import { ControlPlaneHttpError } from "./errors.js";
 import {
@@ -32,11 +36,36 @@ import {
   toContractHeaderMap,
   type RawHeaderMap,
 } from "./http-utils.js";
+import { safeUtf16Slice } from "./logger.js";
+
+export const RESERVED_AUTO_GATE_ACTOR = "auto-gate" as const;
 
 export interface AuthPrincipal {
   readonly principalId: string;
   readonly method: "hmac" | "bearer";
   readonly migrationIds: readonly string[];
+  readonly scopes: readonly PrincipalScope[];
+}
+
+function stripLoneSurrogates(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < input.length ? input.charCodeAt(i + 1) : -1;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += input.charAt(i) + input.charAt(i + 1);
+        i += 1;
+      } else {
+        out += " ";
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      out += " ";
+    } else {
+      out += input.charAt(i);
+    }
+  }
+  return out;
 }
 
 const FORBIDDEN_QUERY_TOKEN_KEYS: ReadonlySet<string> = new Set([
@@ -179,6 +208,7 @@ export class AuthService {
         principalId: entry.keyId,
         method: "hmac",
         migrationIds: entry.migrationIds,
+        scopes: entry.scopes,
       };
     }
 
@@ -242,6 +272,7 @@ export class AuthService {
         principalId: matched.tokenId,
         method: "bearer",
         migrationIds: matched.migrationIds,
+        scopes: matched.scopes,
       };
     }
 
@@ -249,6 +280,24 @@ export class AuthService {
       401,
       "UNAUTHORIZED",
       "Authentication credentials are required.",
+    );
+  }
+
+  /**
+   * Enforce action-level principal authorization strictly before migration scope
+   * and database existence lookups (`403 FORBIDDEN` before `404 NOT_FOUND`).
+   */
+  public assertScope(
+    principal: AuthPrincipal,
+    requiredScope: PrincipalScope,
+  ): void {
+    if (principal.scopes.includes(requiredScope)) {
+      return;
+    }
+    throw new ControlPlaneHttpError(
+      403,
+      "FORBIDDEN",
+      "Caller is not authorized for the requested action.",
     );
   }
 
@@ -269,5 +318,87 @@ export class AuthService {
       "FORBIDDEN",
       "Caller is not authorized for the requested migration.",
     );
+  }
+
+  /**
+   * Derive a safe audit actor string from the authenticated principal and an
+   * optional client-supplied label. Never allows spoofing the reserved
+   * `"auto-gate"` identifier (strictly reserved for `is_override = false`).
+   */
+  public bindActor(principal: AuthPrincipal, clientLabel?: string): string {
+    const rawBase = principal.principalId
+      .replace(CONTROL_CHAR_GLOBAL_PATTERN, "")
+      .trim();
+    const safeBase =
+      rawBase.length === 0 ||
+      rawBase.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
+        ? `principal:${rawBase || "unknown"}`
+        : rawBase;
+    const boundedBase = safeUtf16Slice(safeBase, MAX_OVERRIDE_ACTOR_LENGTH);
+
+    if (clientLabel === undefined) {
+      return boundedBase;
+    }
+    if (typeof clientLabel !== "string") {
+      throw new ControlPlaneHttpError(
+        400,
+        "INVALID_PAYLOAD",
+        "Actor label must be a string.",
+      );
+    }
+
+    const collapsed = stripLoneSurrogates(clientLabel)
+      .replace(CONTROL_CHAR_GLOBAL_PATTERN, "")
+      .trim()
+      .toLowerCase();
+    const spaced = stripLoneSurrogates(clientLabel)
+      .replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (
+      collapsed === RESERVED_AUTO_GATE_ACTOR ||
+      spaced.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
+    ) {
+      throw new ControlPlaneHttpError(
+        400,
+        "INVALID_PAYLOAD",
+        "Actor label 'auto-gate' is reserved for automated gate evaluations.",
+      );
+    }
+
+    if (spaced.length === 0) {
+      return boundedBase;
+    }
+
+    const scrubbedLabel = redactStringValue(spaced)
+      .value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (
+      scrubbedLabel.length === 0 ||
+      scrubbedLabel.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
+    ) {
+      if (scrubbedLabel.toLowerCase() === RESERVED_AUTO_GATE_ACTOR) {
+        throw new ControlPlaneHttpError(
+          400,
+          "INVALID_PAYLOAD",
+          "Actor label 'auto-gate' is reserved for automated gate evaluations.",
+        );
+      }
+      return boundedBase;
+    }
+
+    // Format: "<principalId> (<scrubbedLabel>)" capped at 128 chars.
+    const availableForLabel = MAX_OVERRIDE_ACTOR_LENGTH - boundedBase.length - 3;
+    if (availableForLabel < 1) {
+      return boundedBase;
+    }
+    const truncatedLabel = safeUtf16Slice(scrubbedLabel, availableForLabel).trim();
+    if (truncatedLabel.length === 0) {
+      return boundedBase;
+    }
+    return `${boundedBase} (${truncatedLabel})`;
   }
 }

@@ -51,6 +51,11 @@ function copyConfigInput(
     shutdownTimeoutMs: input.shutdownTimeoutMs,
     maxHeadersCount: input.maxHeadersCount,
     maxSkewSeconds: input.maxSkewSeconds,
+    proxyAdminUrl: input.proxyAdminUrl,
+    proxyAdminToken: input.proxyAdminToken,
+    proxyWebhookTimeoutMs: input.proxyWebhookTimeoutMs,
+    gateEvalIntervalMs: input.gateEvalIntervalMs,
+    allowLinkLocalWebhookForTests: input.allowLinkLocalWebhookForTests,
   } satisfies Required<Record<keyof ControlPlaneConfigInput, unknown>>;
 }
 

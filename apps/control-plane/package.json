@@ -19,8 +19,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/main.js",
-    "test": "node --test test/unit.test.mjs",
-    "test:integration": "node --test test/integration-pg.test.mjs"
+    "test": "node --test test/unit.test.mjs test/gate-fsm.test.mjs",
+    "test:integration": "node --test test/integration-pg.test.mjs test/integration-gate-pg.test.mjs"
   },
   "dependencies": {
     "@driftguard/contracts": "0.1.0",
