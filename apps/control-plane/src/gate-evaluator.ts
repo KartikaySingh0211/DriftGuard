@@ -51,8 +51,9 @@ export interface GatePolicyThresholds {
 
 export interface PreviousGateEvaluation {
   readonly decision: GateDecision;
-  readonly p99Ratio: number | string | null;
-  readonly reason: string;
+  readonly p99Breached?: boolean | undefined;
+  readonly p99Ratio?: number | string | null | undefined;
+  readonly reason?: string | undefined;
 }
 
 export interface GateEvaluationOutcome {
@@ -126,28 +127,8 @@ function formatP99Summary(
 
 export function didPreviousEvaluationBreachP99(
   previous: PreviousGateEvaluation | null | undefined,
-  maxP99Ratio: number,
 ): boolean {
-  if (previous === null || previous === undefined) {
-    return false;
-  }
-  if (
-    previous.reason.includes(P99_BREACH_REASON_MARKER) ||
-    previous.reason.includes(P99_SPIKE_WATCH_MARKER)
-  ) {
-    return true;
-  }
-  if (previous.reason.startsWith("insufficient_samples:")) {
-    return false;
-  }
-  if (previous.p99Ratio !== null) {
-    const parsed =
-      typeof previous.p99Ratio === "number" ? previous.p99Ratio : Number(previous.p99Ratio);
-    if (Number.isFinite(parsed) && parsed > maxP99Ratio) {
-      return true;
-    }
-  }
-  return false;
+  return previous?.p99Breached === true;
 }
 
 export function evaluateGateWindow(
@@ -215,7 +196,7 @@ export function evaluateGateWindow(
       errorRateDelta,
       p99Ratio,
       dbDriftCount,
-      p99Breached,
+      p99Breached: sampleCount >= minSampleSize && p99Breached,
     };
   }
 
@@ -231,7 +212,7 @@ export function evaluateGateWindow(
       errorRateDelta,
       p99Ratio,
       dbDriftCount,
-      p99Breached,
+      p99Breached: false,
     };
   }
 
@@ -285,7 +266,7 @@ export function evaluateGateWindow(
 
   // 6. Two-consecutive-window p99 ratio breach.
   if (p99Breached) {
-    const previousBreached = didPreviousEvaluationBreachP99(previousEvaluation, maxP99Ratio);
+    const previousBreached = didPreviousEvaluationBreachP99(previousEvaluation);
     if (previousBreached) {
       return {
         decision: "HOLD",

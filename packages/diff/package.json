@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "driftguard-replay": "./dist/cli.js"
+    "driftguard-replay": "./bin/driftguard-replay.mjs"
   },
   "exports": {
     ".": {
@@ -16,10 +16,11 @@
     }
   },
   "files": [
+    "bin",
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{try{f.chmodSync('dist/cli.js',0o755)}catch{}})\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.mjs"
   },

@@ -65,6 +65,9 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
+      - name: Verify driftguard-replay CLI binary
+        run: npx --no-install driftguard-replay --fixtures fixtures/replay/core-cases.json --format text
+
       - name: Typecheck all workspaces
         run: npm run typecheck
 

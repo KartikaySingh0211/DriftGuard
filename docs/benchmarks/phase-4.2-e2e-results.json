@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "benchmark": "phase-4.2-e2e-migration",
-  "executedAt": "2027-01-01T08:29:39.543Z",
-  "completedAt": "2027-01-01T08:29:57.858Z",
+  "executedAt": "2027-01-01T16:52:23.111Z",
+  "completedAt": "2027-01-01T16:52:45.260Z",
   "environment": {
     "nodeVersion": "v24.4.1",
     "platform": "win32",
@@ -25,11 +25,11 @@
       "dbDriftCount": 0,
       "migrationStatus": "shadow",
       "baselineLatencyMs": {
-        "min": 3.29,
-        "p50": 4.92,
-        "p95": 11.82,
-        "p99": 20.81,
-        "max": 20.81
+        "min": 3.06,
+        "p50": 4.81,
+        "p95": 11.66,
+        "p99": 14.41,
+        "max": 14.41
       }
     },
     "rounding_drift": {
@@ -68,17 +68,26 @@
     },
     "db_row_mismatch": {
       "faultMode": "db_row_mismatch",
+      "detectionPath": "pg_trigger_listen_notify_collector",
       "requestsSent": 5,
       "httpRequestsSent": 5,
-      "correlatedDbMutationTraces": 1,
+      "correlatedDbMutationEvents": 2,
       "sinkFlushed": 5,
       "sinkDropped": 0,
       "minSampleSizePolicy": 20,
-      "evaluatedSampleCount": 6,
+      "evaluatedSampleCount": 5,
       "httpParityRate": 1,
       "baselineErrors": 0,
-      "fingerprintAlgorithm": "hmac-sha256",
+      "fingerprintAlgorithm": "pg-sha256-canonical-json",
       "baselineCandidateFingerprintsMatch": false,
+      "collectorMetrics": {
+        "received": 2,
+        "droppedQueueFull": 0,
+        "droppedInvalidPayload": 0,
+        "runtimeSideSpoofRejected": 0,
+        "exportedEvents": 2,
+        "exportErrors": 0
+      },
       "dbDriftCount": 1,
       "gateDecision": "ROLLBACK",
       "migrationStatus": "rolled_back",
@@ -96,11 +105,11 @@
       "concurrency": 5,
       "baselineErrors": 0,
       "baselineLatencyMs": {
-        "min": 9.99,
-        "p50": 11.4,
-        "p95": 13.54,
-        "p99": 14.35,
-        "max": 14.35
+        "min": 12.05,
+        "p50": 13.72,
+        "p95": 23.17,
+        "p99": 23.8,
+        "max": 23.8
       },
       "candidateTimedOut": 30,
       "candidateFailed": 0,

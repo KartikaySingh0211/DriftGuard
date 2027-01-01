@@ -18,6 +18,8 @@
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "benchmark:proxy": "npm run benchmark --workspace=@driftguard/proxy",
+    "benchmark:load": "node packages/proxy/scripts/load-overhead-benchmark.mjs",
+    "replay": "node packages/diff/dist/cli.js",
     "demo": "node scripts/demo-e2e.mjs"
   },
   "devDependencies": {

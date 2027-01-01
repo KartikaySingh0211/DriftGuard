@@ -858,4 +858,80 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
     );
     assert.equal(colRes.rows.length, 0);
   });
+
+  it("applies and rolls back 0003_gate_p99_breached_column.sql idempotently while keeping append-only triggers active", async () => {
+    const up0003 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0003_gate_p99_breached_column.sql"),
+      "utf8",
+    );
+    const down0003 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0003_gate_p99_breached_column.down.sql"),
+      "utf8",
+    );
+
+    await db.exec(up0003);
+    // Idempotent re-apply
+    await db.exec(up0003);
+
+    const verRes = await db.query(
+      `SELECT version FROM schema_migrations WHERE version = '0003_gate_p99_breached_column'`,
+    );
+    assert.equal(verRes.rows.length, 1);
+
+    // Existing rows default to p99_breached = false
+    const existingRes = await db.query(`SELECT p99_breached FROM gate_evaluations`);
+    assert.ok(existingRes.rows.length >= 1);
+    assert.equal(
+      existingRes.rows.every((r) => r.p99_breached === false),
+      true,
+    );
+
+    // Explicit p99_breached = true persists cleanly
+    const insRes = await db.query(
+      `INSERT INTO gate_evaluations (
+        migration_id, policy_id, window_start, window_end, sample_count,
+        parity_rate, error_rate_delta, p99_ratio, p99_breached, db_drift_count,
+        decision, reason
+      ) VALUES (
+        $1, $2, '2026-12-31T14:10:00Z', '2026-12-31T14:15:00Z', 50,
+        1.0000, 0.0000, 2.100, true, 0,
+        'PASS', 'p99_spike_watch: test'
+      )
+      RETURNING id, p99_breached`,
+      [MIGRATION_A_ID, POLICY_A_ID],
+    );
+    assert.equal(insRes.rows[0].p99_breached, true);
+    const insertedId = insRes.rows[0].id;
+
+    // Append-only triggers MUST remain intact after ALTER TABLE ADD COLUMN
+    await expectPgError(
+      () =>
+        db.query(`UPDATE gate_evaluations SET p99_breached = false WHERE id = $1`, [insertedId]),
+      "23001",
+      "gate_evaluations UPDATE still blocked after 0003 migration",
+    );
+    await expectPgError(
+      () => db.query(`DELETE FROM gate_evaluations WHERE id = $1`, [insertedId]),
+      "23001",
+      "gate_evaluations DELETE still blocked after 0003 migration",
+    );
+    await expectPgError(
+      () => db.exec(`TRUNCATE TABLE gate_evaluations`),
+      "23001",
+      "gate_evaluations TRUNCATE still blocked after 0003 migration",
+    );
+
+    // Down migration removes column and version row cleanly
+    await db.exec(down0003);
+    const colRes = await db.query(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'gate_evaluations' AND column_name = 'p99_breached'`,
+    );
+    assert.equal(colRes.rows.length, 0);
+    const verAfterDown = await db.query(
+      `SELECT version FROM schema_migrations WHERE version = '0003_gate_p99_breached_column'`,
+    );
+    assert.equal(verAfterDown.rows.length, 0);
+  });
 });

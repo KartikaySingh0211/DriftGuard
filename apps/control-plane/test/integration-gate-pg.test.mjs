@@ -20,6 +20,10 @@ const SCHEMA_0002_SQL_PATH = path.join(
   REPO_ROOT,
   "db/migrations/0002_mutation_event_idempotency.sql",
 );
+const SCHEMA_0003_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db/migrations/0003_gate_p99_breached_column.sql",
+);
 
 const CONTAINER_NAME = "dg-gate-pg";
 const PG_SUPER_USER = "postgres";
@@ -322,8 +326,10 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
 
     const schemaSql = await readFile(SCHEMA_SQL_PATH, "utf8");
     const schema0002Sql = await readFile(SCHEMA_0002_SQL_PATH, "utf8");
+    const schema0003Sql = await readFile(SCHEMA_0003_SQL_PATH, "utf8");
     await adminPool.query(schemaSql);
     await adminPool.query(schema0002Sql);
+    await adminPool.query(schema0003Sql);
 
     // Seed migrations A, B, C, D
     await adminPool.query(

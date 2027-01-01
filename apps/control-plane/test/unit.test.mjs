@@ -1232,6 +1232,7 @@ describe("database.service.ts — health probe timeout & rejection safety", () =
 
     let rejectStalled;
     let unhandledCount = 0;
+    const keepAlive = setTimeout(() => {}, 5_000);
     const onUnhandled = () => {
       unhandledCount += 1;
     };
@@ -1257,6 +1258,7 @@ describe("database.service.ts — health probe timeout & rejection safety", () =
         ),
       );
     } finally {
+      clearTimeout(keepAlive);
       process.off("unhandledRejection", onUnhandled);
       await db.onModuleDestroy();
     }

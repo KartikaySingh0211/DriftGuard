@@ -49,6 +49,8 @@ export interface RawMutationRecord {
   occurredAt: string;
 }
 
+export type CorrelationStatus = "matched" | "mismatch" | "unmatched" | "overflow_duplicate";
+
 export interface CorrelatedMutationEvent {
   readonly migrationId: string;
   readonly traceKey: string;
@@ -59,6 +61,7 @@ export interface CorrelatedMutationEvent {
   readonly lagMs: number;
   readonly driftAgainstBaseline: boolean;
   readonly occurredAt: string;
+  readonly correlationStatus?: CorrelationStatus | undefined;
 }
 
 export interface CorrelatorConfig {

@@ -124,6 +124,7 @@ interface WindowDriftCountRow {
 interface PreviousEvalRow {
   decision: GateDecision;
   p99_ratio: string | null;
+  p99_breached: boolean;
   reason: string;
 }
 
@@ -148,7 +149,7 @@ const POLICY_SELECT_COLUMNS = `
 
 const GATE_SELECT_COLUMNS = `
   id, migration_id, policy_id, window_start, window_end, sample_count,
-  parity_rate, error_rate_delta, p99_ratio, db_drift_count, decision, reason,
+  parity_rate, error_rate_delta, p99_ratio, p99_breached, db_drift_count, decision, reason,
   is_override, override_actor, override_reason, evaluated_at
 `;
 
@@ -550,12 +551,12 @@ export class GateService {
     nonOverrideOnly: boolean,
   ): Promise<PreviousGateEvaluation | null> {
     const sql = nonOverrideOnly
-      ? `SELECT decision, p99_ratio, reason
+      ? `SELECT decision, p99_ratio, p99_breached, reason
          FROM gate_evaluations
          WHERE migration_id = $1 AND is_override = false
          ORDER BY evaluated_at DESC, id DESC
          LIMIT 1`
-      : `SELECT decision, p99_ratio, reason
+      : `SELECT decision, p99_ratio, p99_breached, reason
          FROM gate_evaluations
          WHERE migration_id = $1
          ORDER BY evaluated_at DESC, id DESC
@@ -567,6 +568,7 @@ export class GateService {
     }
     return {
       decision: row.decision,
+      p99Breached: row.p99_breached,
       p99Ratio: row.p99_ratio,
       reason: row.reason,
     };
@@ -772,12 +774,12 @@ export class GateService {
       const insertRes = await client.query<RawGateEvaluationRow>(
         `INSERT INTO gate_evaluations (
            migration_id, policy_id, window_start, window_end,
-           sample_count, parity_rate, error_rate_delta, p99_ratio, db_drift_count,
+           sample_count, parity_rate, error_rate_delta, p99_ratio, p99_breached, db_drift_count,
            decision, reason, is_override, override_actor, override_reason
          ) VALUES (
            $1, $2, $3::timestamptz, $4::timestamptz,
-           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), $9,
-           $10, $11, false, NULL, NULL
+           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), $9, $10,
+           $11, $12, false, NULL, NULL
          )
          RETURNING ${GATE_SELECT_COLUMNS}`,
         [
@@ -789,6 +791,7 @@ export class GateService {
           outcome.parityRate,
           outcome.errorRateDelta,
           outcome.p99Ratio,
+          outcome.p99Breached,
           outcome.dbDriftCount,
           outcome.decision,
           outcome.reason,
@@ -909,11 +912,11 @@ export class GateService {
       const insertRes = await client.query<RawGateEvaluationRow>(
         `INSERT INTO gate_evaluations (
            migration_id, policy_id, window_start, window_end,
-           sample_count, parity_rate, error_rate_delta, p99_ratio, db_drift_count,
+           sample_count, parity_rate, error_rate_delta, p99_ratio, p99_breached, db_drift_count,
            decision, reason, is_override, override_actor, override_reason
          ) VALUES (
            $1, $2, $3::timestamptz, $4::timestamptz,
-           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), $9,
+           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), false, $9,
            'ROLLBACK', $10, true, $11, $12
          )
          RETURNING ${GATE_SELECT_COLUMNS}`,
@@ -1038,11 +1041,11 @@ export class GateService {
       const insertRes = await client.query<RawGateEvaluationRow>(
         `INSERT INTO gate_evaluations (
            migration_id, policy_id, window_start, window_end,
-           sample_count, parity_rate, error_rate_delta, p99_ratio, db_drift_count,
+           sample_count, parity_rate, error_rate_delta, p99_ratio, p99_breached, db_drift_count,
            decision, reason, is_override, override_actor, override_reason
          ) VALUES (
            $1, $2, $3::timestamptz, $4::timestamptz,
-           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), $9,
+           $5, $6::numeric(5,4), $7::numeric(5,4), $8::numeric(8,3), false, $9,
            $10, $11, true, $12, $13
          )
          RETURNING ${GATE_SELECT_COLUMNS}`,

@@ -13,13 +13,14 @@
     }
   },
   "bin": {
-    "driftguard-collector": "./dist/cli.js"
+    "driftguard-collector": "./bin/driftguard-collector.mjs"
   },
   "files": [
+    "bin",
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{try{f.chmodSync('dist/cli.js',0o755)}catch{}})\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/unit.test.mjs",
     "test:integration": "node --test test/integration-pg.test.mjs"

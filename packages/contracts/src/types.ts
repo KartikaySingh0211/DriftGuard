@@ -156,6 +156,7 @@ export interface GateEvaluationRow {
   parity_rate: string;
   error_rate_delta: string;
   p99_ratio: string | null;
+  p99_breached?: boolean;
   db_drift_count: number;
   decision: GateDecision;
   reason: string;

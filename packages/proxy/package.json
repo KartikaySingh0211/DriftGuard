@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "driftguard-proxy": "./dist/cli.js"
+    "driftguard-proxy": "./bin/driftguard-proxy.mjs"
   },
   "exports": {
     ".": {
@@ -16,14 +16,16 @@
     }
   },
   "files": [
+    "bin",
     "dist",
     "scripts"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{try{f.chmodSync('dist/cli.js',0o755)}catch{}})\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.mjs",
-    "benchmark": "node scripts/fault-injection.mjs"
+    "benchmark": "node scripts/fault-injection.mjs",
+    "benchmark:load": "node scripts/load-overhead-benchmark.mjs"
   },
   "dependencies": {
     "@driftguard/contracts": "0.1.0"

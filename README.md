@@ -11,9 +11,27 @@
 [![Diff](https://img.shields.io/badge/%40driftguard%2Fdiff-Semantic%20Diff%20%26%20Replay%20CLI-3178C6?logo=typescript&logoColor=white)](packages/diff/src/index.ts)
 [![Proxy](https://img.shields.io/badge/%40driftguard%2Fproxy-Non--Blocking%20Shadow%20Proxy-3178C6?logo=typescript&logoColor=white)](packages/proxy/src/index.ts)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2013%2B-4169E1?logo=postgresql&logoColor=white)](db/migrations/0001_initial_schema.sql)
-[![Next.js](https://img.shields.io/badge/UI-Next.js%2016.5.3%20App%20Router-black?logo=next.js&logoColor=white)](apps/console/package.json)
-[![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20CSS%204.3.5-06B6D4?logo=tailwindcss&logoColor=white)](apps/console/package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+> **Demo Video / GIF (60–90s) — Recording Slot:** No recording is committed yet. To add a short walkthrough clip covering `npm run demo` → healthy `PASS` → `db_row_mismatch` auto-`ROLLBACK` → correlated trace diff inspection, save a sanitized GIF or MP4 at `docs/assets/demo/driftguard-demo.gif` (or `.mp4`, targeting `1280×720`, zero secrets or local paths visible) and embed it here:
+>
+> ```markdown
+> ![DriftGuard 60–90s end-to-end demo](docs/assets/demo/driftguard-demo.gif)
+> ```
+
+---
+
+## Decisions and lessons
+
+DriftGuard is a zero-downtime migration control plane that mirrors live traffic asynchronously, correlates HTTP response parity with PostgreSQL row-fingerprint mutations, and automatically rolls traffic back on silent behavioral or database drift. It exists because standard blue/green deploys and aggregate 5xx/latency dashboards miss HTTP `200` rounding errors, wrong column writes, and shadow-traffic outages during runtime rewrites.
+
+Two trade-offs shaped the architecture:
+- **PostgreSQL `LISTEN/NOTIFY` + bounded `reconnectGraceMs` over WAL/Debezium CDC:** Keeps the self-hosted footprint to a single lightweight Node.js daemon (`@driftguard/collector`) with zero replication-slot disk risk or JVM/Kafka cluster, at the cost of non-durable notifications during disconnects. A `5,000` ms reconnect grace window (`DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS`) suppresses single-sided disconnect noise while still firing immediate drift on verified two-sided mismatches.
+- **Custom zero-dependency Node.js shadow proxy over Envoy or a Rust data plane:** Gives DriftGuard built-in raw-header smuggling guards, pre-egress PII redaction, and `Idempotency-Key` write isolation in one TypeScript monorepo. In our single-process loopback load run (`npm run benchmark:load`, `9,000` measured requests, `3,000` per mode at concurrency `25`), `0` errors/drops occurred and `proxied_baseline_only` added `+12.33` ms p99 (`throughputRatio: 0.455`) while `proxied_shadow_100` added `+23.57` ms p99 (`throughputRatio: 0.206`, `+103.12 MiB` shared-process RSS delta) — see [`docs/benchmarks/README.md`](docs/benchmarks/README.md) for the single-process contention caveat.
+
+One real bug worth sharing: early Node 20 and Node 22 runs cancelled 3–4 timer-driven unit tests in `@driftguard/control-plane` (`gate-fsm.test.mjs`, `unit.test.mjs`) while Node 24 passed them all, because `.unref()`'d timers let the event loop exit before async assertions settled. Scoped `keepAlive` timers cleaned up in `finally` made all three LTS lines pass cleanly (`46/46 pass, 0 cancelled` on Node 20, 22, and 24).
+
+**AI workflow:** DriftGuard was built with AI-assisted coding and review workflows backed by mandatory ADRs, automated unit and live PostgreSQL 16 integration tests, ESLint/Prettier checks, security verification, and explicit sign-off on every change.
 
 ---
 
@@ -27,17 +45,7 @@ When you rewrite a live service in a new language or runtime, standard blue/gree
 - **Duplicate Writes:** Mirroring `POST`, `PUT`, `PATCH`, or `DELETE` directly to live state creates duplicate orders or double charges unless write requests are isolated and deduplicated by default.
 - **Latency-Only Rollback Blind Spots:** Faster p99 latency on the new service does not matter if database writes diverge or error rates climb.
 
-DriftGuard solves these together with **non-blocking traffic mirroring**, **isolated write handling**, **hashed database row fingerprints**, **deterministic JSON semantic diffs**, and **automated `PASS` / `HOLD` / `ROLLBACK` cutover gates** backed by an append-only audit log.
-
----
-
-## Why DriftGuard vs. Alternatives
-
-See the full engineering matrix in **[`docs/benchmarks/README.md`](docs/benchmarks/README.md#why-driftguard-vs-alternatives)**:
-
-- **vs. Envoy / reverse-proxy mirroring alone:** Standard proxies mirror HTTP requests safely, but leave redaction, response diffing, database mutation correlation, rollback gating, and audit logs to you.
-- **vs. blue/green deploys + APM alerts:** Aggregate 5xx and latency graphs catch crashes, not silent HTTP `200` value drift or wrong database columns.
-- **vs. ad-hoc diff scripts:** One-off scripts rarely enforce recursion/size limits, protect financial/status fields from accidental ignore rules, scrub PII before storage, or trigger automatic proxy rollbacks.
+For a concrete walkthrough (clearly labeled illustrative, zero fabricated business metrics), see **[`docs/case-studies/orders-pricing-migration.md`](docs/case-studies/orders-pricing-migration.md)** and the alternatives matrix in **[`docs/benchmarks/README.md`](docs/benchmarks/README.md#why-driftguard-vs-alternatives)**.
 
 ---
 
@@ -50,9 +58,9 @@ See the full engineering matrix in **[`docs/benchmarks/README.md`](docs/benchmar
 3. **Non-Blocking Shadow Proxy & Write-Path Isolation (`@driftguard/proxy`)**:
    Serves live baseline traffic synchronously while copying shadow requests asynchronously with separate HTTP connection pools, bounded queues, hard candidate timeouts, SSRF/smuggling protections, and a separate loopback admin API (`GET /healthz`, `GET /metrics`, `GET/PUT /policy`). Non-idempotent writes (`POST`, `PUT`, `PATCH`, `DELETE`) stay baseline-only unless explicitly opted into isolated shadow mode with strict `Idempotency-Key` validation and method-override blocking.
 4. **Database Row Fingerprint Correlation (`@driftguard/emitter`, `@driftguard/collector`)**:
-   Computes metadata-only SHA-256 / HMAC-SHA256 fingerprints over allowlisted columns (no raw row data or PII) using either the TypeScript SDK or the opt-in PostgreSQL trigger hook (`db/hooks/row_fingerprint_emitter.sql`). The standalone `driftguard-collector` daemon listens on separate authenticated baseline/candidate PostgreSQL `LISTEN/NOTIFY` connections, enforces provenance, deduplicates retries via `event_key`, and batches `orphanMutations` back to the control plane.
+   Computes metadata-only SHA-256 / HMAC-SHA256 fingerprints over allowlisted columns (no raw row data or PII) using either the TypeScript SDK or the opt-in PostgreSQL trigger hook (`db/hooks/row_fingerprint_emitter.sql`). `DbMutationCorrelator` uses order-independent exact-`rowFingerprint` multiset matching with explicit `CorrelationStatus` (`matched`, `mismatch`, `unmatched`, `overflow_duplicate`). The standalone `driftguard-collector` daemon listens on separate authenticated baseline/candidate PostgreSQL `LISTEN/NOTIFY` connections, enforces provenance, deduplicates retries via `event_key`, applies a configurable reconnect grace window, and batches `orphanMutations` back to the control plane.
 5. **Sliding-Window Cutover Gate & Audit Trail (`@driftguard/control-plane`)**:
-   Evaluates `parity_rate`, `error_rate_delta`, `p99_ratio`, and `db_drift_count` over sliding windows. Low-traffic windows hold to prevent flapping, while hard database drift triggers an immediate `ROLLBACK` even below minimum sample counts — resetting traffic splits atomically inside PostgreSQL, recording an append-only audit entry, and firing an SSRF-hardened rollback webhook to the proxy.
+   Evaluates `parity_rate`, `error_rate_delta`, `p99_ratio` (persisting explicit `gate_evaluations.p99_breached`), and `db_drift_count` over sliding windows. Low-traffic windows hold to prevent flapping, while hard database drift triggers an immediate `ROLLBACK` even below minimum sample counts — resetting traffic splits atomically inside PostgreSQL, recording an append-only audit entry, and firing an SSRF-hardened rollback webhook to the proxy.
 6. **Operator Cutover Console (`@driftguard/console`)**:
    A Next.js App Router + Tailwind CSS dashboard backed by a same-origin server-side proxy (BFF) so API tokens never reach the browser. Includes migration overview, trace/diff inspection, correlated DB mutation fingerprints, append-only policy versioning, gate timelines, bounded polling, per-request CSP nonces, CSRF checks, and explicit confirmation dialogs for rollbacks, overrides, and live writes.
 
@@ -103,40 +111,31 @@ packages/
   collector/                # @driftguard/collector — PostgreSQL LISTEN/NOTIFY collector daemon
   contracts/                # @driftguard/contracts — shared types, JSON Schema, redactor & validator
   diff/                     # @driftguard/diff — semantic JSON diff engine & driftguard-replay CLI
-  emitter/                  # @driftguard/emitter — row fingerprinting & mutation correlator SDK
+  emitter/                  # @driftguard/emitter — row fingerprinting & multiset correlator SDK
   proxy/                    # @driftguard/proxy — non-blocking shadow proxy & write-path guard
 db/
-  migrations/               # Versioned PostgreSQL 13+ migrations (up/down SQL)
+  migrations/               # Versioned PostgreSQL 13+ migrations (0001–0003 up/down SQL)
   hooks/                    # Opt-in row fingerprint pg_notify trigger hook
   seeds/                    # Idempotent, redacted sample dataset
 examples/
   orders-python/            # Synthetic Python stdlib baseline service (demo only)
   orders-rust/              # Synthetic zero-crate Dockerized Rust candidate service (demo only)
 fixtures/                   # Canonical ingestion & semantic diff replay test fixtures
-scripts/                    # End-to-end demo & benchmark orchestration (demo-e2e.mjs)
+scripts/                    # End-to-end demo orchestration (demo-e2e.mjs)
 docs/
-  adr/                      # Architecture Decision Records (ADR-0001 to ADR-0012)
+  adr/                      # Architecture Decision Records (ADR-0001 to ADR-0014)
   assets/screenshots/       # Captured Playwright screenshots of the operator console
-  benchmarks/               # Verified benchmark report & alternatives comparison
+  benchmarks/               # Verified e2e & load-overhead benchmark outputs and comparison matrix
+  case-studies/             # Illustrative migration walkthrough (POST /v1/pricing/quote)
   runbooks/                 # Proxy deployment/tuning & rollback/drift operator runbooks
+  verification.md           # Full verification command matrix, Node 20/22/24 & CI details
 ```
 
 ---
 
-## 🚀 Tech Stack & Getting Started
+## 🚀 Getting Started
 
-| Layer | Technology |
-| :--- | :--- |
-| **Shared Contracts & Redaction** | TypeScript (`@driftguard/contracts`, zero runtime deps) |
-| **Semantic Diff & Replay CLI** | TypeScript (`@driftguard/diff`, `driftguard-replay`) |
-| **Data Plane / Shadow Proxy** | TypeScript (`@driftguard/proxy`, `driftguard-proxy`) |
-| **DB Mutation Tracking** | TypeScript (`@driftguard/emitter`, `@driftguard/collector`) + PostgreSQL 13+ trigger hook |
-| **Control Plane API & Gate Engine** | NestJS 11, Express 5, `pg` (`@driftguard/control-plane`) |
-| **Operator Console** | Next.js `16.5.3` (App Router), React `19.2.9`, Tailwind CSS `4.3.5` (`@driftguard/console`) |
-| **Database** | PostgreSQL 13+ (tested on `PostgreSQL 16.16` via Docker & `@electric-sql/pglite`) |
-| **Demo Target Services** | Python 3 stdlib baseline + zero-crate Dockerized Rust candidate |
-
-### Local Setup (Node.js `>=20.0.0`)
+Requires **Node.js `>=20.0.0`** (tested on Node 20, 22, and 24).
 
 ```bash
 # 1. Clone and install workspace dependencies
@@ -157,9 +156,10 @@ npm test
 npm run test:integration --workspace=@driftguard/control-plane
 npm run test:integration --workspace=@driftguard/collector
 
-# 5. Try the offline replay CLI and proxy fault-injection benchmark
-npx driftguard-replay --fixtures fixtures/replay/core-cases.json --format text
+# 5. Try the offline replay CLI and proxy benchmarks
+npm run replay -- --fixtures fixtures/replay/core-cases.json --format text
 npm run benchmark:proxy
+npm run benchmark:load
 ```
 
 To apply SQL migrations manually to PostgreSQL, see [`db/README.md`](db/README.md). To start individual services locally:
@@ -168,7 +168,7 @@ To apply SQL migrations manually to PostgreSQL, see [`db/README.md`](db/README.m
 
 ### One-Command End-to-End Demo (`npm run demo` / `make demo`)
 
-Requires **Node.js `>=20.0.0`**, **Python 3**, and **Docker** (no local `rustc`/`cargo` needed). Spins up ephemeral loopback-bound `postgres:16-alpine`, the Python baseline, the Dockerized Rust candidate, `@driftguard/proxy`, `@driftguard/control-plane`, and `@driftguard/console`, runs 5 scenarios, writes [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json), and tears everything down cleanly:
+Requires **Node.js `>=20.0.0`**, **Python 3**, and **Docker** (no local `rustc`/`cargo` needed). Spins up ephemeral loopback-bound `postgres:16-alpine` databases (control plane plus two isolated app DBs for `db_row_mismatch`), the Python baseline, the Dockerized Rust candidate, `@driftguard/proxy`, `@driftguard/collector`, `@driftguard/control-plane`, and `@driftguard/console`, runs 5 scenarios, writes [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json), and tears everything down cleanly:
 
 ```bash
 npm run build && npm run demo
@@ -178,11 +178,11 @@ npm run build && make demo
 
 | Scenario | Requests | Baseline Errors | Gate Decision | Observed Behavior |
 | :--- | ---: | ---: | :--- | :--- |
-| `healthy_parity` | 25 | 0 | `PASS` | `100%` parity, `10` isolated writes, `0` DB drift, baseline p99 `20.81` ms |
+| `healthy_parity` | 25 | 0 | `PASS` | `100%` parity, `10` isolated writes, `0` DB drift, baseline p99 `14.41` ms |
 | `rounding_drift` | 20 | 0 | `ROLLBACK` | Rounding mismatch detected; proxy reset to `0%`/`0%` via webhook |
 | `http_500_spike` | 20 | 0 | `ROLLBACK` | Candidate error spike (`errorRateDelta: 1`); proxy reset to `0%`/`0%` |
-| `db_row_mismatch` | 5 | 0 | `ROLLBACK` | `100%` HTTP parity overridden by `hmac-sha256` DB row mismatch (`6 < 20` samples) |
-| `candidate_hang` | 30 | 0 | — | `2000` ms hang cut at `200` ms timeout (`30/30`); baseline p99 `14.35` ms |
+| `db_row_mismatch` | 5 | 0 | `ROLLBACK` | `100%` HTTP parity overridden by live PG trigger + collector `pg-sha256-canonical-json` mismatch (`5 < 20` samples) |
+| `candidate_hang` | 30 | 0 | — | `2000` ms hang cut at `200` ms timeout (`30/30`); baseline p99 `23.8` ms |
 
 > [!NOTE]
 > `examples/orders-python/` and `examples/orders-rust/` are **synthetic demo fixtures only** (not production templates). Always bind published container ports to `127.0.0.1` (`-p 127.0.0.1:<port>:8082`).
@@ -191,7 +191,7 @@ npm run build && make demo
 
 ## 📸 Operator Console Screenshots
 
-Captured via headless Chromium (Playwright) against live `@driftguard/console` (`next start`), `@driftguard/control-plane`, and ephemeral `postgres:16-alpine` (`0001` + `0002` migrations, least-privilege `driftguard_writer`):
+Captured via headless Chromium (Playwright) against live `@driftguard/console` (`next start`), `@driftguard/control-plane`, and ephemeral `postgres:16-alpine` (least-privilege `driftguard_writer`):
 
 ### Healthy Shadow Run (`PASS`)
 100% semantic parity across 25 matched traces (`GET` + isolated `POST`), zero database drift, and active `100%` shadow split:
@@ -212,30 +212,19 @@ Side-by-side redacted JSON payloads (`total: 199.99` vs. `200`), structured diff
 
 ## 🧪 Testing & Verification
 
-Every metric and count below maps to a reproducible command (GitHub Actions runs build, typecheck, lint, format, unit tests, production audit, and PostgreSQL 16 integration tests on every push and PR via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+Headline results from reproducible commands (full matrix, per-workspace counts, Node 20/22/24 notes, security smoke checks, and CI job details live in **[`docs/verification.md`](docs/verification.md)**):
 
-| Check | Command | Latest Result |
-| :--- | :--- | :--- |
-| **Security audit** | `npm audit --omit=dev` | `0 vulnerabilities` |
-| **Lint & format** | `npm run lint && npm run format:check` | Exit `0` (`0` errors, `0` warnings) |
-| **Build & typecheck** | `npm run build && npm run typecheck` | Exit `0` across all 7 workspaces |
-| **Unit & contract tests** | `npm test` | `259 pass, 0 fail, 1 skip` *(Windows symlink `EPERM` skip in `diff`)* |
-| **PG16 integration (control plane)** | `npm run test:integration -w @driftguard/control-plane` | `21/21 pass` (as least-privilege `driftguard_writer`) |
-| **PG16 integration (collector)** | `npm run test:integration -w @driftguard/collector` | `6/6 pass` (`LISTEN/NOTIFY`, trigger hook, reconnect) |
-| **End-to-end demo harness** | `npm run build && npm run demo` | `result: "PASS"` in `18.3s` (5 scenarios + live console) |
-| **Offline replay CLI** | `npx driftguard-replay --fixtures fixtures/replay/core-cases.json` | `18/18 passed` |
-| **Proxy fault-injection benchmark** | `npm run benchmark:proxy` | `0` baseline errors across 6 fault scenarios (`p99GuardrailMs: 339.05`) |
-
-Additional verification highlights:
-- **Console security checks:** Live `next start` smoke check (`29/29 PASS`) covering per-request CSP nonces (zero `'unsafe-eval'`), CSRF before UUID validation (`403` before `400`), outbound header isolation, `404` on excluded routes, and `302` → `502` redirect blocking; `bundle-check.test.mjs` confirms zero server-only markers in `.next/static/`.
-- **Sample candidate hardening:** `34/34` negative HTTP checks passing against containerized `examples/orders-rust/`.
-- **Full benchmark tables & methodology:** [`docs/benchmarks/README.md`](docs/benchmarks/README.md).
+- **Unit & contract tests (`npm test`):** `264 pass, 0 fail, 0 cancelled, 1 skip` *(Windows symlink `EPERM` skip in `@driftguard/diff`)*
+- **Live PostgreSQL 16 integration:** `control-plane` `21/21 pass`, `collector` `6/6 pass` *(least-privilege `driftguard_writer`, `0001`–`0003` migrations)*
+- **End-to-end demo (`npm run demo`):** `result: "PASS"` in `22.149s` (5 scenarios + live dual-DB PG trigger/collector + live `next start` console checks)
+- **Proxy benchmarks:** `benchmark:proxy` `0` baseline errors across 6 fault modes; `benchmark:load` `0` errors across `9,000` measured requests ([`docs/benchmarks/README.md`](docs/benchmarks/README.md))
+- **Replay CLI & security:** `npx --no-install driftguard-replay` `18/18 passed`; `npm audit --omit=dev --audit-level=high` `0 vulnerabilities`
 
 ---
 
 ## 🏛️ Engineering Decisions (ADRs)
 
-Every architectural, schema, dependency, and policy choice is recorded in `docs/adr/` using [`docs/adr/0000-template.md`](docs/adr/0000-template.md) (problem context, rejected alternatives, trade-offs, and rollback):
+Every architectural, schema, dependency, and policy choice is recorded in `docs/adr/` using [`docs/adr/0000-template.md`](docs/adr/0000-template.md) (context, rejected alternatives, trade-offs, and rollback):
 
 | Record | Focus | Status |
 | :--- | :--- | :--- |
@@ -251,6 +240,8 @@ Every architectural, schema, dependency, and policy choice is recorded in `docs/
 | **[ADR-0010](docs/adr/0010-github-actions-ci-workflow.md)** | GitHub Actions CI Workflow | Accepted |
 | **[ADR-0011](docs/adr/0011-license-linting-formatting-and-ci-v5.md)** | MIT License, ESLint/Prettier & `setup-node@v5` | Accepted |
 | **[ADR-0012](docs/adr/0012-listen-notify-collector.md)** | Live PostgreSQL `LISTEN/NOTIFY` Collector Daemon (`@driftguard/collector`) | Accepted |
+| **[ADR-0013](docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md)** | Explicit `p99_breached` Column, Multiset DB Matching, Reconnect Grace & Demo Fixes | Accepted |
+| **[ADR-0014](docs/adr/0014-proxy-load-overhead-benchmark-and-docs-restructuring.md)** | Proxy Load-Overhead Benchmark & Documentation Restructuring | Accepted |
 
 ---
 
@@ -258,13 +249,15 @@ Every architectural, schema, dependency, and policy choice is recorded in `docs/
 
 - 📐 **[docs/architecture.md](docs/architecture.md)** — System architecture, storage isolation, locking, and security boundaries.
 - 🔌 **[docs/api-contracts.md](docs/api-contracts.md)** — Ingestion, diff/replay, proxy Admin API, control-plane, collector, and console BFF contracts.
-- 📊 **[docs/benchmarks/README.md](docs/benchmarks/README.md)** — End-to-end benchmark results, methodology, and alternatives comparison.
-- 🗄️ **[db/README.md](db/README.md)** — PostgreSQL migrations, rollback scripts, seeds, roles, and trigger hook setup.
+- ✅ **[docs/verification.md](docs/verification.md)** — Full command matrix, per-workspace test counts, Node 20/22/24 compatibility, security smoke checks, and CI details.
+- 📊 **[docs/benchmarks/README.md](docs/benchmarks/README.md)** — Proxy load-overhead results, end-to-end demo results, methodology, and alternatives comparison.
+- 🧪 **[docs/case-studies/orders-pricing-migration.md](docs/case-studies/orders-pricing-migration.md)** — Illustrative engineering walkthrough of migrating `POST /v1/pricing/quote` (Python → Rust).
+- 🗄️ **[db/README.md](db/README.md)** — PostgreSQL migrations (`0001`–`0003`), rollback scripts, seeds, roles, and trigger hook setup.
 - 🔀 **[docs/git-workflow.md](docs/git-workflow.md)** — Branching model, Conventional Commits, PR checks, and SemVer tags.
 - ⚙️ **[docs/runbooks/proxy-deployment-and-tuning.md](docs/runbooks/proxy-deployment-and-tuning.md)** — Deploying, tuning, and troubleshooting `driftguard-proxy`.
 - 🚨 **[docs/runbooks/rollback-and-drift.md](docs/runbooks/rollback-and-drift.md)** — Handling `HOLD`/`ROLLBACK` alerts, DB drift debugging, and collector operations.
 - 📝 **[CHANGELOG.md](CHANGELOG.md)** — Release history (SemVer).
-- ✅ **[.github/workflows/ci.yml](.github/workflows/ci.yml)** — CI workflow (lint, format, build, typecheck, tests, PG16 integration).
+- 🔁 **[.github/workflows/ci.yml](.github/workflows/ci.yml)** — CI workflow (lint, format, build, replay CLI, typecheck, unit tests, PG16 integration).
 
 ---
 
@@ -289,7 +282,7 @@ Contributions follow [`docs/git-workflow.md`](docs/git-workflow.md) and use [`.g
 
 1. **External TLS 1.2+ Termination:** `@driftguard/proxy` and `@driftguard/control-plane` serve plain HTTP internally; terminate **TLS 1.2+** (or mTLS) at your ingress/load balancer and keep admin ports on loopback or a private network.
 2. **Single-Operator Console:** `@driftguard/console` does not yet bundle multi-user SSO/RBAC; place it behind identity/network access control if exposed beyond loopback.
-3. **Non-Durable `LISTEN/NOTIFY`:** PostgreSQL drops notifications emitted while `driftguard-collector` is disconnected (reconnects log `nonDurableGapPossible: true`).
+3. **Non-Durable `LISTEN/NOTIFY`:** PostgreSQL drops notifications emitted while `driftguard-collector` is disconnected (reconnects log `nonDurableGapPossible: true`, and `reconnectGraceMs` suppresses single-sided disconnect noise while keeping verified two-sided mismatches active).
 4. **Proxy `allowLiveWrites` Immutability:** After a live-canary rollback, the proxy webhook zeroes `shadowPercent`/`canaryPercent` immediately, while clearing `allowLiveWrites` requires restarting/reconfiguring the proxy.
 5. **Single-Node Rate Limit & Idempotency State:** Distributed multi-replica rate limiting, `IdempotencyGuard` sharing, automated monthly table partitioning, and multi-host throughput benchmarks are not yet built.
 6. **Git Object Format:** The GitHub remote uses `sha256` Git object format (local clones must support SHA-256 Git).
