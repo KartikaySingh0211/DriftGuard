@@ -29,12 +29,8 @@ interface WindowEntry {
   readonly expiresAt: number;
 }
 
-export const PRE_AUTH_RATE_LIMITER: unique symbol = Symbol(
-  "DRIFTGUARD_PRE_AUTH_RATE_LIMITER",
-);
-export const POST_AUTH_RATE_LIMITER: unique symbol = Symbol(
-  "DRIFTGUARD_POST_AUTH_RATE_LIMITER",
-);
+export const PRE_AUTH_RATE_LIMITER: unique symbol = Symbol("DRIFTGUARD_PRE_AUTH_RATE_LIMITER");
+export const POST_AUTH_RATE_LIMITER: unique symbol = Symbol("DRIFTGUARD_POST_AUTH_RATE_LIMITER");
 
 export class BoundedRateLimiter {
   private readonly maxPerWindow: number;

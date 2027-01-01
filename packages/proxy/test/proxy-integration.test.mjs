@@ -35,7 +35,15 @@ function sha256(buf) {
   return createHash("sha256").update(buf).digest("hex");
 }
 
-function httpRequest({ host = "127.0.0.1", port, method = "GET", path = "/", headers = {}, body = null, timeoutMs = 5000 }) {
+function httpRequest({
+  host = "127.0.0.1",
+  port,
+  method = "GET",
+  path = "/",
+  headers = {},
+  body = null,
+  timeoutMs = 5000,
+}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host, port, method, path, headers, timeout: timeoutMs }, (res) => {
       const chunks = [];
@@ -162,7 +170,14 @@ describe("DriftGuard proxy integration", () => {
           bodyHash: sha256(body),
         });
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, method: req.method, receivedBytes: body.byteLength, hash: sha256(body) }));
+        res.end(
+          JSON.stringify({
+            ok: true,
+            method: req.method,
+            receivedBytes: body.byteLength,
+            hash: sha256(body),
+          }),
+        );
       });
     });
 
@@ -438,7 +453,11 @@ describe("DriftGuard proxy integration", () => {
       const elapsed = performance.now() - t0;
       assert.equal(res.statusCode, 200, `Baseline failed on candidate fault ${p}`);
       assert.deepEqual(JSON.parse(res.text), { ok: true, path: p });
-      assert.equal(elapsed < 150, true, `Baseline stalled (${elapsed.toFixed(1)}ms) on candidate fault ${p}`);
+      assert.equal(
+        elapsed < 150,
+        true,
+        `Baseline stalled (${elapsed.toFixed(1)}ms) on candidate fault ${p}`,
+      );
     }
 
     await waitFor(() => traces.length === faultPaths.length, 3000);
@@ -568,7 +587,7 @@ describe("DriftGuard proxy integration", () => {
     await new Promise((resolve) => {
       const sock = net.connect({ host: "127.0.0.1", port: pShadow.proxyPort }, () => {
         sock.write(
-          "POST /half-body HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{\"partial\":",
+          'POST /half-body HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"partial":',
         );
         setTimeout(() => {
           sock.destroy();
@@ -745,7 +764,7 @@ describe("DriftGuard proxy integration", () => {
       body: '{"shadowPercent":99,"__proto__":{"polluted":true}}',
     });
     assert.equal(protoRes.statusCode, 400);
-    assert.equal(({}).polluted, undefined);
+    assert.equal({}.polluted, undefined);
 
     const polAfter = await httpRequest({ port: adminPort, path: "/policy", headers: authHeaders });
     assert.equal(JSON.parse(polAfter.text).shadowPercent, 25);
@@ -756,7 +775,11 @@ describe("DriftGuard proxy integration", () => {
       path: "/v1/orders/ord_12345?token=SUPER_SECRET_QUERY_TOKEN_999&email=alice@example.com",
     });
 
-    const metricsRes = await httpRequest({ port: adminPort, path: "/metrics", headers: authHeaders });
+    const metricsRes = await httpRequest({
+      port: adminPort,
+      path: "/metrics",
+      headers: authHeaders,
+    });
     assert.equal(metricsRes.statusCode, 200);
     assert.match(metricsRes.headers["content-type"], /^text\/plain/);
     const prom = metricsRes.text;
@@ -769,7 +792,10 @@ describe("DriftGuard proxy integration", () => {
     // Only allowed label keys are class= and reason=
     const labelMatches = [...prom.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
     for (const labelSet of labelMatches) {
-      assert.match(labelSet, /^(?:class="(?:2xx|3xx|4xx|5xx|other)"|reason="(?:drop_newest|drop_oldest|stale|concurrency|non_idempotent|oversized|encoding|duplicate_write|missing_idempotency_key|invalid_idempotency_key|conflicting_idempotency_key|idempotency_cache_full|method_override)")$/);
+      assert.match(
+        labelSet,
+        /^(?:class="(?:2xx|3xx|4xx|5xx|other)"|reason="(?:drop_newest|drop_oldest|stale|concurrency|non_idempotent|oversized|encoding|duplicate_write|missing_idempotency_key|invalid_idempotency_key|conflicting_idempotency_key|idempotency_cache_full|method_override)")$/,
+      );
     }
   });
 
@@ -924,7 +950,11 @@ describe("DriftGuard proxy integration", () => {
     await proxy.close();
     const elapsedMs = performance.now() - t0;
 
-    assert.equal(elapsedMs < 1000, true, `Graceful shutdown took too long: ${elapsedMs.toFixed(1)}ms`);
+    assert.equal(
+      elapsedMs < 1000,
+      true,
+      `Graceful shutdown took too long: ${elapsedMs.toFixed(1)}ms`,
+    );
     assert.equal(proxy.getMetrics().shuttingDown, true);
     assert.equal(proxy.getMetrics().shadow.inFlight, 0);
   });
@@ -979,13 +1009,20 @@ describe("DriftGuard proxy integration", () => {
 
   it("CLI rejects unknown secret-bearing flag with exit 2 without echoing the secret to stderr", () => {
     const rawSecret = "MY_RAW_SECRET_999";
-    const result = spawnSync(
-      process.execPath,
-      [CLI_PATH, `--admin-token=${rawSecret}`],
-      { encoding: "utf8", timeout: 5000 },
-    );
+    const result = spawnSync(process.execPath, [CLI_PATH, `--admin-token=${rawSecret}`], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
     assert.equal(result.status, 2);
-    assert.equal(result.stderr.includes(rawSecret), false, `Secret echoed to stderr: ${result.stderr}`);
-    assert.equal(result.stdout.includes(rawSecret), false, `Secret echoed to stdout: ${result.stdout}`);
+    assert.equal(
+      result.stderr.includes(rawSecret),
+      false,
+      `Secret echoed to stderr: ${result.stderr}`,
+    );
+    assert.equal(
+      result.stdout.includes(rawSecret),
+      false,
+      `Secret echoed to stdout: ${result.stdout}`,
+    );
   });
 });

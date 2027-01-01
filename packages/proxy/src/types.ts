@@ -2,12 +2,7 @@
  * Public TypeScript interfaces and types for `@driftguard/proxy`.
  */
 
-import type {
-  HttpMethod,
-  JsonValue,
-  SideEffectMode,
-  TrafficMode,
-} from "@driftguard/contracts";
+import type { HttpMethod, JsonValue, SideEffectMode, TrafficMode } from "@driftguard/contracts";
 
 export type DropPolicy = "drop_newest" | "drop_oldest";
 

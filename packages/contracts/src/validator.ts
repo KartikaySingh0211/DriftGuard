@@ -73,11 +73,7 @@ import type {
   ValidationResult,
 } from "./types.js";
 
-const ENVELOPE_KEYS: ReadonlySet<string> = new Set([
-  "migrationId",
-  "batchId",
-  "traces",
-]);
+const ENVELOPE_KEYS: ReadonlySet<string> = new Set(["migrationId", "batchId", "traces"]);
 
 const TRACE_KEYS: ReadonlySet<string> = new Set([
   "traceKey",
@@ -99,12 +95,7 @@ const TRACE_KEYS: ReadonlySet<string> = new Set([
   "dbMutations",
 ]);
 
-const SIDE_KEYS: ReadonlySet<string> = new Set([
-  "status",
-  "latencyMs",
-  "body",
-  "bodyTruncated",
-]);
+const SIDE_KEYS: ReadonlySet<string> = new Set(["status", "latencyMs", "body", "bodyTruncated"]);
 
 const DB_MUTATION_KEYS: ReadonlySet<string> = new Set([
   "runtimeSide",
@@ -133,10 +124,7 @@ type SafetyScanResult =
   | { kind: "prototype_pollution" }
   | {
       kind: "limit_exceeded";
-      reason:
-        | "max node limit exceeded"
-        | "circular reference"
-        | "max nesting depth exceeded";
+      reason: "max node limit exceeded" | "circular reference" | "max nesting depth exceeded";
     };
 
 type JsonSizeCheckResult = "ok" | "not_json" | "too_large";
@@ -178,10 +166,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function hasUnknownKeys(
-  obj: Record<string, unknown>,
-  allowedKeys: ReadonlySet<string>,
-): boolean {
+function hasUnknownKeys(obj: Record<string, unknown>, allowedKeys: ReadonlySet<string>): boolean {
   for (const key of Object.keys(obj)) {
     if (!allowedKeys.has(key)) {
       return true;
@@ -191,12 +176,7 @@ function hasUnknownKeys(
 }
 
 function isValidNonNegativeInt4(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= MAX_INT4
-  );
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_INT4;
 }
 
 /**
@@ -394,10 +374,7 @@ function isStrictJsonValue(root: unknown): boolean {
   return true;
 }
 
-function checkJsonByteSize(
-  value: unknown,
-  maxBytes: number,
-): JsonSizeCheckResult {
+function checkJsonByteSize(value: unknown, maxBytes: number): JsonSizeCheckResult {
   if (!isStrictJsonValue(value)) {
     return "not_json";
   }
@@ -406,9 +383,7 @@ function checkJsonByteSize(
     if (serialized === undefined) {
       return "not_json";
     }
-    return estimatePgJsonbByteLength(serialized) <= maxBytes
-      ? "ok"
-      : "too_large";
+    return estimatePgJsonbByteLength(serialized) <= maxBytes ? "ok" : "too_large";
   } catch {
     return "not_json";
   }
@@ -474,11 +449,7 @@ function getHeaderCaseInsensitive(
 }
 
 function assertSafeCanonicalToken(value: string, label: "timestamp" | "keyId"): void {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    CONTROL_CHAR_PATTERN.test(value)
-  ) {
+  if (typeof value !== "string" || value.length === 0 || CONTROL_CHAR_PATTERN.test(value)) {
     throw new RangeError(`HMAC ${label} must be a non-empty string without control characters.`);
   }
 }
@@ -498,22 +469,12 @@ export function validateContentTypeAndSize(
   const reqId = resolveRequestId(requestId);
 
   if (typeof contentType !== "string") {
-    return fail(
-      415,
-      "UNSUPPORTED_MEDIA_TYPE",
-      "Content-Type must be application/json.",
-      reqId,
-    );
+    return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.", reqId);
   }
 
   const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") {
-    return fail(
-      415,
-      "UNSUPPORTED_MEDIA_TYPE",
-      "Content-Type must be application/json.",
-      reqId,
-    );
+    return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.", reqId);
   }
 
   if (!Number.isInteger(rawByteLength) || rawByteLength < 0) {
@@ -557,12 +518,7 @@ function validateSidePayload(
   }
 
   if (hasUnknownKeys(raw, SIDE_KEYS)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path} contains unsupported property.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
   }
 
   const status = raw["status"];
@@ -594,12 +550,7 @@ function validateSidePayload(
 
   if (Object.prototype.hasOwnProperty.call(raw, "body")) {
     const body = raw["body"];
-    const bodyErr = validateJsonField(
-      body,
-      MAX_BODY_PREVIEW_BYTES,
-      `${path}.body`,
-      reqId,
-    );
+    const bodyErr = validateJsonField(body, MAX_BODY_PREVIEW_BYTES, `${path}.body`, reqId);
     if (bodyErr !== null) {
       return bodyErr;
     }
@@ -609,12 +560,7 @@ function validateSidePayload(
   if (Object.prototype.hasOwnProperty.call(raw, "bodyTruncated")) {
     const truncated = raw["bodyTruncated"];
     if (typeof truncated !== "boolean") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `${path}.bodyTruncated must be a boolean.`,
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", `${path}.bodyTruncated must be a boolean.`, reqId);
     }
     side.bodyTruncated = truncated;
   }
@@ -644,12 +590,7 @@ function validateCapturedHeaders(
   for (const rawKey of Object.keys(rawHeaders)) {
     const normalized = rawKey.trim().toLowerCase();
     if (isDeniedHeaderName(normalized)) {
-      return fail(
-        422,
-        "POLICY_VIOLATION",
-        `${path} contains a forbidden header name.`,
-        reqId,
-      );
+      return fail(422, "POLICY_VIOLATION", `${path} contains a forbidden header name.`, reqId);
     }
     if (!ALLOWED_HEADER_NAMES.has(normalized)) {
       return fail(
@@ -669,12 +610,7 @@ function validateCapturedHeaders(
     }
     const headerVal = rawHeaders[rawKey];
     if (typeof headerVal !== "string") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `${path} values must be strings.`,
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", `${path} values must be strings.`, reqId);
     }
     if (CONTROL_CHAR_PATTERN.test(headerVal)) {
       return fail(
@@ -687,12 +623,7 @@ function validateCapturedHeaders(
     sanitizedCopy[normalized] = headerVal;
   }
 
-  const headersErr = validateJsonField(
-    sanitizedCopy,
-    MAX_HEADERS_PREVIEW_BYTES,
-    path,
-    reqId,
-  );
+  const headersErr = validateJsonField(sanitizedCopy, MAX_HEADERS_PREVIEW_BYTES, path, reqId);
   if (headersErr !== null) {
     return headersErr;
   }
@@ -711,19 +642,11 @@ function validateRedactionFields(
 }> {
   const redactionApplied = raw["redactionApplied"];
   if (redactionApplied !== true) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      `${path}.redactionApplied must be true.`,
-      reqId,
-    );
+    return fail(422, "POLICY_VIOLATION", `${path}.redactionApplied must be true.`, reqId);
   }
 
   const redactionVersion = raw["redactionVersion"];
-  if (
-    typeof redactionVersion !== "string" ||
-    !REDACTION_VERSION_PATTERN.test(redactionVersion)
-  ) {
+  if (typeof redactionVersion !== "string" || !REDACTION_VERSION_PATTERN.test(redactionVersion)) {
     return fail(
       400,
       "INVALID_PAYLOAD",
@@ -762,12 +685,7 @@ function validateDbMutation(
   }
 
   if (hasUnknownKeys(raw, DB_MUTATION_KEYS)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path} contains unsupported property.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
   }
 
   const runtimeSide = raw["runtimeSide"];
@@ -782,12 +700,7 @@ function validateDbMutation(
 
   const tableName = raw["tableName"];
   if (typeof tableName !== "string" || !TABLE_NAME_PATTERN.test(tableName)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path}.tableName has an invalid format.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path}.tableName has an invalid format.`, reqId);
   }
 
   const operation = raw["operation"];
@@ -801,10 +714,7 @@ function validateDbMutation(
   }
 
   const rowFingerprint = raw["rowFingerprint"];
-  if (
-    typeof rowFingerprint !== "string" ||
-    !ROW_FINGERPRINT_PATTERN.test(rowFingerprint)
-  ) {
+  if (typeof rowFingerprint !== "string" || !ROW_FINGERPRINT_PATTERN.test(rowFingerprint)) {
     return fail(
       400,
       "INVALID_PAYLOAD",
@@ -836,12 +746,7 @@ function validateDbMutation(
   if (Object.prototype.hasOwnProperty.call(raw, "driftAgainstBaseline")) {
     const drift = raw["driftAgainstBaseline"];
     if (typeof drift !== "boolean") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `${path}.driftAgainstBaseline must be a boolean.`,
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", `${path}.driftAgainstBaseline must be a boolean.`, reqId);
     }
     mutation.driftAgainstBaseline = drift;
   }
@@ -900,22 +805,12 @@ function validateTrace(
   }
 
   if (hasUnknownKeys(raw, TRACE_KEYS)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path} contains unsupported property.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path} contains unsupported property.`, reqId);
   }
 
   const traceKey = raw["traceKey"];
   if (typeof traceKey !== "string" || !TRACE_KEY_PATTERN.test(traceKey)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path}.traceKey must be 16..128 safe characters.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path}.traceKey must be 16..128 safe characters.`, reqId);
   }
 
   const routePattern = raw["routePattern"];
@@ -936,29 +831,16 @@ function validateTrace(
 
   const httpMethod = raw["httpMethod"];
   if (typeof httpMethod !== "string" || !HTTP_METHOD_SET.has(httpMethod)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path}.httpMethod must be a supported HTTP verb.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path}.httpMethod must be a supported HTTP verb.`, reqId);
   }
 
   const mode = raw["mode"];
   if (typeof mode !== "string" || !TRAFFIC_MODE_SET.has(mode)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      `${path}.mode must be 'shadow' or 'canary'.`,
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", `${path}.mode must be 'shadow' or 'canary'.`, reqId);
   }
 
   const sideEffectMode = raw["sideEffectMode"];
-  if (
-    typeof sideEffectMode !== "string" ||
-    !SIDE_EFFECT_MODE_SET.has(sideEffectMode)
-  ) {
+  if (typeof sideEffectMode !== "string" || !SIDE_EFFECT_MODE_SET.has(sideEffectMode)) {
     return fail(
       400,
       "INVALID_PAYLOAD",
@@ -1008,8 +890,7 @@ function validateTrace(
     const idempotencyKey = raw["idempotencyKey"];
     if (
       idempotencyKey !== null &&
-      (typeof idempotencyKey !== "string" ||
-        !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey))
+      (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey))
     ) {
       return fail(
         400,
@@ -1022,11 +903,7 @@ function validateTrace(
   }
 
   if (Object.prototype.hasOwnProperty.call(raw, "baseline")) {
-    const baselineRes = validateSidePayload(
-      raw["baseline"],
-      `${path}.baseline`,
-      reqId,
-    );
+    const baselineRes = validateSidePayload(raw["baseline"], `${path}.baseline`, reqId);
     if (!baselineRes.ok) {
       return baselineRes;
     }
@@ -1034,11 +911,7 @@ function validateTrace(
   }
 
   if (Object.prototype.hasOwnProperty.call(raw, "candidate")) {
-    const candidateRes = validateSidePayload(
-      raw["candidate"],
-      `${path}.candidate`,
-      reqId,
-    );
+    const candidateRes = validateSidePayload(raw["candidate"], `${path}.candidate`, reqId);
     if (!candidateRes.ok) {
       return candidateRes;
     }
@@ -1059,10 +932,7 @@ function validateTrace(
 
   if (Object.prototype.hasOwnProperty.call(raw, "parityStatus")) {
     const parityStatus = raw["parityStatus"];
-    if (
-      typeof parityStatus !== "string" ||
-      !PARITY_STATUS_SET.has(parityStatus)
-    ) {
+    if (typeof parityStatus !== "string" || !PARITY_STATUS_SET.has(parityStatus)) {
       return fail(
         400,
         "INVALID_PAYLOAD",
@@ -1090,22 +960,13 @@ function validateTrace(
   if (Object.prototype.hasOwnProperty.call(raw, "driftDetected")) {
     const driftDetected = raw["driftDetected"];
     if (typeof driftDetected !== "boolean") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `${path}.driftDetected must be a boolean.`,
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", `${path}.driftDetected must be a boolean.`, reqId);
     }
     trace.driftDetected = driftDetected;
   }
 
   if (Object.prototype.hasOwnProperty.call(raw, "dbMutations")) {
-    const mutsRes = validateDbMutations(
-      raw["dbMutations"],
-      `${path}.dbMutations`,
-      reqId,
-    );
+    const mutsRes = validateDbMutations(raw["dbMutations"], `${path}.dbMutations`, reqId);
     if (!mutsRes.ok) {
       return mutsRes;
     }
@@ -1137,50 +998,25 @@ export function validateIngestionBatch(
       );
     }
     if (safety.kind === "limit_exceeded") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `Payload rejected: ${safety.reason}.`,
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", `Payload rejected: ${safety.reason}.`, reqId);
     }
 
     if (!isPlainRecord(rawInput)) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "Request body must be a JSON object.",
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", "Request body must be a JSON object.", reqId);
     }
 
     if (hasUnknownKeys(rawInput, ENVELOPE_KEYS)) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "Request body contains unsupported property.",
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", "Request body contains unsupported property.", reqId);
     }
 
     const migrationId = rawInput["migrationId"];
     if (typeof migrationId !== "string" || !UUID_PATTERN.test(migrationId)) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "migrationId must be a valid UUID.",
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", "migrationId must be a valid UUID.", reqId);
     }
 
     const batchId = rawInput["batchId"];
     if (typeof batchId !== "string" || !BATCH_ID_PATTERN.test(batchId)) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "batchId must be 1..128 safe characters.",
-        reqId,
-      );
+      return fail(400, "INVALID_PAYLOAD", "batchId must be 1..128 safe characters.", reqId);
     }
 
     const rawTraces = rawInput["traces"];
@@ -1188,10 +1024,7 @@ export function validateIngestionBatch(
       return fail(400, "INVALID_PAYLOAD", "traces must be an array.", reqId);
     }
 
-    if (
-      rawTraces.length < MIN_TRACES_PER_BATCH ||
-      rawTraces.length > MAX_TRACES_PER_BATCH
-    ) {
+    if (rawTraces.length < MIN_TRACES_PER_BATCH || rawTraces.length > MAX_TRACES_PER_BATCH) {
       return fail(
         400,
         "INVALID_PAYLOAD",
@@ -1218,12 +1051,7 @@ export function validateIngestionBatch(
       },
     };
   } catch {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      "Request payload could not be safely validated.",
-      reqId,
-    );
+    return fail(400, "INVALID_PAYLOAD", "Request payload could not be safely validated.", reqId);
   }
 }
 
@@ -1242,10 +1070,7 @@ export function buildHmacCanonicalString(
 ): string {
   assertSafeCanonicalToken(timestamp, "timestamp");
   assertSafeCanonicalToken(keyId, "keyId");
-  const bodyText =
-    typeof rawBody === "string"
-      ? rawBody
-      : Buffer.from(rawBody).toString("utf8");
+  const bodyText = typeof rawBody === "string" ? rawBody : Buffer.from(rawBody).toString("utf8");
   return `${timestamp}\n${keyId}\n${bodyText}`;
 }
 
@@ -1263,9 +1088,7 @@ export function computeHmacSignature(
   assertSafeCanonicalToken(keyId, "keyId");
   const prefix = Buffer.from(`${timestamp}\n${keyId}\n`, "utf8");
   const bodyBytes =
-    typeof rawBody === "string"
-      ? Buffer.from(rawBody, "utf8")
-      : Buffer.from(rawBody);
+    typeof rawBody === "string" ? Buffer.from(rawBody, "utf8") : Buffer.from(rawBody);
   const hmac = createHmac("sha256", Buffer.from(secret, "utf8"));
   hmac.update(prefix);
   hmac.update(bodyBytes);
@@ -1274,10 +1097,7 @@ export function computeHmacSignature(
 
 function hasAnyDriftGuardHeader(headers: HeaderMap): boolean {
   for (const key of Object.keys(headers)) {
-    if (
-      key.toLowerCase().startsWith("x-driftguard-") &&
-      headers[key] !== undefined
-    ) {
+    if (key.toLowerCase().startsWith("x-driftguard-") && headers[key] !== undefined) {
       return true;
     }
   }
@@ -1296,10 +1116,7 @@ export function parseAuthMode(headers: HeaderMap): AuthModeResult {
   const signature = getHeaderCaseInsensitive(headers, AUTH_HEADERS.SIGNATURE);
 
   const anyHmacHeaderPresent =
-    keyId.present ||
-    timestamp.present ||
-    signature.present ||
-    hasAnyDriftGuardHeader(headers);
+    keyId.present || timestamp.present || signature.present || hasAnyDriftGuardHeader(headers);
 
   if (anyHmacHeaderPresent) {
     if (keyId.ambiguous || timestamp.ambiguous || signature.ambiguous) {
@@ -1363,22 +1180,12 @@ export function verifyHmacHeaders(
   const authMode = parseAuthMode(headers);
 
   if (authMode.mode !== "hmac" || !authMode.complete) {
-    return fail(
-      401,
-      "UNAUTHORIZED",
-      "Valid HMAC authentication headers are required.",
-      reqId,
-    );
+    return fail(401, "UNAUTHORIZED", "Valid HMAC authentication headers are required.", reqId);
   }
 
   const { keyId, timestamp, signature } = authMode.headers;
   if (!KEY_ID_PATTERN.test(keyId)) {
-    return fail(
-      401,
-      "UNAUTHORIZED",
-      "Invalid HMAC authentication credentials.",
-      reqId,
-    );
+    return fail(401, "UNAUTHORIZED", "Invalid HMAC authentication credentials.", reqId);
   }
 
   if (!UNIX_TIMESTAMP_SECONDS_PATTERN.test(timestamp)) {
@@ -1395,12 +1202,7 @@ export function verifyHmacHeaders(
     maxSkewSeconds < 0 ||
     Math.abs(nowSeconds - timestampSeconds) > maxSkewSeconds
   ) {
-    return fail(
-      401,
-      "UNAUTHORIZED",
-      "HMAC timestamp outside allowed replay window.",
-      reqId,
-    );
+    return fail(401, "UNAUTHORIZED", "HMAC timestamp outside allowed replay window.", reqId);
   }
 
   if (!HMAC_SIGNATURE_PATTERN.test(signature)) {
@@ -1421,10 +1223,7 @@ export function verifyHmacHeaders(
   const providedBuf = Buffer.from(signature, "utf8");
   const expectedBuf = Buffer.from(expected, "utf8");
 
-  if (
-    providedBuf.length !== expectedBuf.length ||
-    !timingSafeEqual(providedBuf, expectedBuf)
-  ) {
+  if (providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
     return fail(401, "UNAUTHORIZED", "Invalid HMAC signature.", reqId);
   }
 

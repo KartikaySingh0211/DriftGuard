@@ -1,6 +1,6 @@
 {
   "name": "driftguard",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Zero-downtime migration verification and cutover control plane.",
   "workspaces": [
@@ -13,8 +13,17 @@
   "scripts": {
     "build": "npm run build --workspace=@driftguard/contracts && npm run build --workspace=@driftguard/emitter && npm run build --workspace=@driftguard/diff && npm run build --workspace=@driftguard/proxy && npm run build --workspace=@driftguard/control-plane && npm run build --workspace=@driftguard/console",
     "typecheck": "npm run typecheck --workspace=@driftguard/contracts && npm run typecheck --workspace=@driftguard/emitter && npm run typecheck --workspace=@driftguard/diff && npm run typecheck --workspace=@driftguard/proxy && npm run typecheck --workspace=@driftguard/control-plane && npm run typecheck --workspace=@driftguard/console",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "benchmark:proxy": "npm run benchmark --workspace=@driftguard/proxy",
     "demo": "node scripts/demo-e2e.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.79.0"
   }
 }

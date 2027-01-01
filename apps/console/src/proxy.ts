@@ -36,10 +36,7 @@ function applyBaselineHeaders(res: NextResponse, csp: string): NextResponse {
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "no-referrer");
-  res.headers.set(
-    "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=()",
-  );
+  res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   res.headers.set("Cache-Control", "no-store");
   return res;
 }
@@ -48,10 +45,7 @@ export function proxy(req: NextRequest): NextResponse {
   const isApi = req.nextUrl.pathname.startsWith("/api/");
   if (isApi) {
     const res = NextResponse.next();
-    return applyBaselineHeaders(
-      res,
-      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-    );
+    return applyBaselineHeaders(res, "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   }
 
   const nonce = generateNonce();

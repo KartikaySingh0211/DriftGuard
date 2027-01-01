@@ -52,9 +52,7 @@ function parseCliArgs(argv) {
       outPath = next;
       i += 1;
     } else if (arg === "--help" || arg === "-h") {
-      process.stdout.write(
-        "Usage: node scripts/fault-injection.mjs [--json] [--out <path>]\n",
-      );
+      process.stdout.write("Usage: node scripts/fault-injection.mjs [--json] [--out <path>]\n");
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -65,10 +63,7 @@ function parseCliArgs(argv) {
 
 function percentile(sorted, p) {
   if (sorted.length === 0) return 0;
-  const idx = Math.min(
-    sorted.length - 1,
-    Math.max(0, Math.ceil((p / 100) * sorted.length) - 1),
-  );
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
   return Math.round(sorted[idx] * 100) / 100;
 }
 
@@ -377,8 +372,8 @@ async function main() {
   });
 
   const results = [];
-  let rssStartBytes = 0;
-  let rssEndBytes = 0;
+  let rssStartBytes;
+  let rssEndBytes;
 
   try {
     // Warmup under healthy mode
@@ -434,8 +429,7 @@ async function main() {
   const rssDeltaMb = Math.round(((rssEndBytes - rssStartBytes) / (1024 * 1024)) * 100) / 100;
 
   const healthyResult = results.find((r) => r.scenario === "healthy");
-  const p99GuardrailMs =
-    Math.round(((healthyResult?.baselineP99Ms ?? 10) * 5 + 50) * 100) / 100;
+  const p99GuardrailMs = Math.round(((healthyResult?.baselineP99Ms ?? 10) * 5 + 50) * 100) / 100;
 
   const failures = [];
   for (const r of results) {
@@ -475,9 +469,7 @@ async function main() {
   if (jsonOnly) {
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
-    process.stdout.write(
-      `${formatMarkdownTable(results, rssStartMb, rssEndMb, rssDeltaMb)}\n\n`,
-    );
+    process.stdout.write(`${formatMarkdownTable(results, rssStartMb, rssEndMb, rssDeltaMb)}\n\n`);
     process.stdout.write(`JSON Summary:\n${JSON.stringify(summary, null, 2)}\n`);
   }
 

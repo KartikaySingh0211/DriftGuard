@@ -1,12 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  apiGet,
-  formatTimestamp,
-  safeJsonPretty,
-  type ApiFailure,
-} from "@/lib/api-client";
+import { apiGet, formatTimestamp, safeJsonPretty, type ApiFailure } from "@/lib/api-client";
 import {
   PARITY_STATUSES,
   type BoundedDiffSummary,
@@ -24,13 +19,9 @@ function isJsonObject(value: JsonValue | null | undefined): value is JsonObject 
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isDiffEntryObject(
-  value: JsonValue,
-): value is JsonObject & { path: string; kind: string } {
+function isDiffEntryObject(value: JsonValue): value is JsonObject & { path: string; kind: string } {
   return (
-    isJsonObject(value) &&
-    typeof value["path"] === "string" &&
-    typeof value["kind"] === "string"
+    isJsonObject(value) && typeof value["path"] === "string" && typeof value["kind"] === "string"
   );
 }
 
@@ -75,10 +66,7 @@ function extractDiffSummary(value: JsonValue | null): BoundedDiffSummary | null 
   }
 
   const rawStrippedTruncated = value["strippedTruncated"];
-  if (
-    rawStrippedTruncated !== undefined &&
-    typeof rawStrippedTruncated !== "boolean"
-  ) {
+  if (rawStrippedTruncated !== undefined && typeof rawStrippedTruncated !== "boolean") {
     return null;
   }
 
@@ -138,17 +126,11 @@ function extractDiffSummary(value: JsonValue | null): BoundedDiffSummary | null 
     ...(typeof rawStrippedCount === "number" && Number.isFinite(rawStrippedCount)
       ? { strippedCount: rawStrippedCount }
       : {}),
-    ...(rawStrippedTruncated !== undefined
-      ? { strippedTruncated: rawStrippedTruncated }
-      : {}),
+    ...(rawStrippedTruncated !== undefined ? { strippedTruncated: rawStrippedTruncated } : {}),
     ...(rawTruncated !== undefined ? { truncated: rawTruncated } : {}),
     ...(typeof rawErrorCode === "string" ? { errorCode: rawErrorCode } : {}),
-    ...(typeof rawRedactionApplied === "boolean"
-      ? { redactionApplied: rawRedactionApplied }
-      : {}),
-    ...(typeof rawRedactionVersion === "string"
-      ? { redactionVersion: rawRedactionVersion }
-      : {}),
+    ...(typeof rawRedactionApplied === "boolean" ? { redactionApplied: rawRedactionApplied } : {}),
+    ...(typeof rawRedactionVersion === "string" ? { redactionVersion: rawRedactionVersion } : {}),
   };
 }
 
@@ -166,11 +148,7 @@ function getStrippedPaths(summary: BoundedDiffSummary | null): readonly string[]
   return summary.strippedPaths;
 }
 
-export function TracesInspectorTab({
-  migrationId,
-}: {
-  readonly migrationId: string;
-}) {
+export function TracesInspectorTab({ migrationId }: { readonly migrationId: string }) {
   const [parityStatus, setParityStatus] = useState<string>("");
   const [driftDetected, setDriftDetected] = useState<string>("");
   const [routePattern, setRoutePattern] = useState<string>("");
@@ -212,10 +190,7 @@ export function TracesInspectorTab({
       `/api/migrations/${encodeURIComponent(migrationId)}/traces?${qs.toString()}`,
       controller.signal,
     );
-    if (
-      controller.signal.aborted ||
-      activeTracesAbortRef.current !== controller
-    ) {
+    if (controller.signal.aborted || activeTracesAbortRef.current !== controller) {
       return;
     }
     setLoading(false);
@@ -227,8 +202,8 @@ export function TracesInspectorTab({
     setTraces(list);
     setSelectedTrace((prev) =>
       prev
-        ? list.find((t) => t.trace_key === prev.trace_key) ?? list[0] ?? null
-        : list[0] ?? null,
+        ? (list.find((t) => t.trace_key === prev.trace_key) ?? list[0] ?? null)
+        : (list[0] ?? null),
     );
   }, [migrationId, limit, parityStatus, driftDetected, routePattern]);
 
@@ -266,9 +241,7 @@ export function TracesInspectorTab({
     return () => controller.abort();
   }, [migrationId, selectedTraceKey]);
 
-  const diffSummary = selectedTrace
-    ? extractDiffSummary(selectedTrace.diff_summary)
-    : null;
+  const diffSummary = selectedTrace ? extractDiffSummary(selectedTrace.diff_summary) : null;
   const diffEntries = getDiffEntries(diffSummary);
   const strippedPaths = getStrippedPaths(diffSummary);
 
@@ -349,9 +322,7 @@ export function TracesInspectorTab({
         </button>
       </div>
 
-      {error ? (
-        <ErrorBanner error={error} onRetry={() => void fetchTraces()} />
-      ) : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void fetchTraces()} /> : null}
 
       {loading ? (
         <div className="rounded-lg border border-[#1f2a3d] bg-[#0f141e] p-6 text-center text-sm text-slate-400">
@@ -487,9 +458,7 @@ export function TracesInspectorTab({
                     {diffSummary?.totalDiffCount !== undefined ? (
                       <span className="font-mono text-[11px] text-slate-400">
                         total: {diffSummary.totalDiffCount}
-                        {diffSummary.omittedCount
-                          ? ` · omitted: ${diffSummary.omittedCount}`
-                          : ""}
+                        {diffSummary.omittedCount ? ` · omitted: ${diffSummary.omittedCount}` : ""}
                       </span>
                     ) : null}
                   </div>
@@ -596,9 +565,7 @@ export function TracesInspectorTab({
                                       {m.operation} {m.table_name}
                                     </span>
                                     {m.drift_against_baseline ? (
-                                      <span className="font-semibold text-rose-300">
-                                        DRIFT
-                                      </span>
+                                      <span className="font-semibold text-rose-300">DRIFT</span>
                                     ) : null}
                                   </div>
                                   <div className="mt-1 break-all font-mono text-[10px] text-slate-300">

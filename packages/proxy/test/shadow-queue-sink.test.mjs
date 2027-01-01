@@ -466,9 +466,15 @@ describe("BoundedTraceSink", () => {
       onTrace: () => pending[idx++]?.promise ?? Promise.resolve(),
     });
 
-    const e1 = makeTraceEvent({ baseline: { status: 200, latencyMs: 1, body: { pad: "a".repeat(200) }, bodyTruncated: false } });
-    const e2 = makeTraceEvent({ baseline: { status: 200, latencyMs: 1, body: { pad: "b".repeat(200) }, bodyTruncated: false } });
-    const e3 = makeTraceEvent({ baseline: { status: 200, latencyMs: 1, body: { pad: "c".repeat(200) }, bodyTruncated: false } });
+    const e1 = makeTraceEvent({
+      baseline: { status: 200, latencyMs: 1, body: { pad: "a".repeat(200) }, bodyTruncated: false },
+    });
+    const e2 = makeTraceEvent({
+      baseline: { status: 200, latencyMs: 1, body: { pad: "b".repeat(200) }, bodyTruncated: false },
+    });
+    const e3 = makeTraceEvent({
+      baseline: { status: 200, latencyMs: 1, body: { pad: "c".repeat(200) }, bodyTruncated: false },
+    });
 
     assert.equal(sink.enqueue(e1), true);
     assert.equal(sink.enqueue(e2), true);
@@ -619,10 +625,8 @@ describe("BoundedTraceSink", () => {
     assert.equal(typeof req.headers[AUTH_HEADERS.SIGNATURE], "string");
 
     // Verify signature strictly against raw UTF-8 body bytes using @driftguard/contracts
-    const verifyRes = verifyHmacHeaders(
-      req.headers,
-      req.rawBytes,
-      (keyId) => (keyId === VALID_KEY_ID ? VALID_SECRET : null),
+    const verifyRes = verifyHmacHeaders(req.headers, req.rawBytes, (keyId) =>
+      keyId === VALID_KEY_ID ? VALID_SECRET : null,
     );
     assert.equal(verifyRes.ok, true, `HMAC verification failed: ${JSON.stringify(verifyRes)}`);
     assert.equal(verifyRes.value.keyId, VALID_KEY_ID);
@@ -630,10 +634,8 @@ describe("BoundedTraceSink", () => {
     // Tampering a single byte must fail verification
     const tampered = Buffer.from(req.rawBytes);
     tampered[0] = tampered[0] ^ 0x01;
-    const tamperRes = verifyHmacHeaders(
-      req.headers,
-      tampered,
-      (keyId) => (keyId === VALID_KEY_ID ? VALID_SECRET : null),
+    const tamperRes = verifyHmacHeaders(req.headers, tampered, (keyId) =>
+      keyId === VALID_KEY_ID ? VALID_SECRET : null,
     );
     assert.equal(tamperRes.ok, false);
     assert.equal(tamperRes.httpStatus, 401);
@@ -641,7 +643,11 @@ describe("BoundedTraceSink", () => {
     // Verify emitted payload strictly conforms to IngestionBatchRequest schema
     const parsed = JSON.parse(req.rawBytes.toString("utf8"));
     const schemaRes = validateIngestionBatch(parsed);
-    assert.equal(schemaRes.ok, true, `Batch schema validation failed: ${JSON.stringify(schemaRes)}`);
+    assert.equal(
+      schemaRes.ok,
+      true,
+      `Batch schema validation failed: ${JSON.stringify(schemaRes)}`,
+    );
     assert.equal(parsed.migrationId, VALID_UUID);
     assert.equal(parsed.traces.length, 2);
     assert.equal(parsed.traces[0].traceKey, e1.traceKey);
@@ -694,7 +700,12 @@ describe("BoundedTraceSink", () => {
     });
     const e2 = makeTraceEvent({
       baseline: { status: 600, latencyMs: 1.2, body: null, bodyTruncated: true }, // omitted
-      candidate: { status: 503, latencyMs: 9_999_999_999, body: { err: true }, bodyTruncated: false }, // clamped INT4
+      candidate: {
+        status: 503,
+        latencyMs: 9_999_999_999,
+        body: { err: true },
+        bodyTruncated: false,
+      }, // clamped INT4
     });
 
     assert.equal(sink.enqueue(e1), true);
@@ -791,7 +802,12 @@ describe("BoundedTraceSink", () => {
     const count = 45;
     for (let i = 0; i < count; i += 1) {
       const ev = makeTraceEvent({
-        baseline: { status: 200, latencyMs: 1, body: { pad: "x".repeat(60_000) }, bodyTruncated: false },
+        baseline: {
+          status: 200,
+          latencyMs: 1,
+          body: { pad: "x".repeat(60_000) },
+          bodyTruncated: false,
+        },
         candidate: undefined,
       });
       assert.equal(sink.enqueue(ev), true, `Enqueue failed for event ${i}`);
@@ -800,7 +816,12 @@ describe("BoundedTraceSink", () => {
     // Trigger flush via private scheduleFlush isn't public; enqueue 5 more to hit batchSize=50!
     for (let i = 45; i < 50; i += 1) {
       const ev = makeTraceEvent({
-        baseline: { status: 200, latencyMs: 1, body: { pad: "y".repeat(60_000) }, bodyTruncated: false },
+        baseline: {
+          status: 200,
+          latencyMs: 1,
+          body: { pad: "y".repeat(60_000) },
+          bodyTruncated: false,
+        },
         candidate: undefined,
       });
       assert.equal(sink.enqueue(ev), true, `Enqueue failed for event ${i}`);
@@ -815,10 +836,8 @@ describe("BoundedTraceSink", () => {
         true,
         `Batch exceeded 2 MiB: ${batch.rawBytes.byteLength}`,
       );
-      const hmac = verifyHmacHeaders(
-        batch.headers,
-        batch.rawBytes,
-        (keyId) => (keyId === VALID_KEY_ID ? VALID_SECRET : null),
+      const hmac = verifyHmacHeaders(batch.headers, batch.rawBytes, (keyId) =>
+        keyId === VALID_KEY_ID ? VALID_SECRET : null,
       );
       assert.equal(hmac.ok, true);
       const parsed = JSON.parse(batch.rawBytes.toString("utf8"));

@@ -12,9 +12,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function RootLayout({
-  children,
-}: Readonly<{ children: ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   // Reading x-nonce signals Next.js to bind the per-request CSP nonce dynamically.
   const reqHeaders = await headers();
   const nonce = reqHeaders.get("x-nonce") ?? undefined;
@@ -38,17 +36,12 @@ export default async function RootLayout({
                 </span>
               </Link>
               <nav aria-label="Primary" className="flex items-center gap-4 text-sm">
-                <Link
-                  href="/"
-                  className="text-slate-300 transition-colors hover:text-white"
-                >
+                <Link href="/" className="text-slate-300 transition-colors hover:text-white">
                   Migrations
                 </Link>
               </nav>
             </div>
-            <div className="text-xs text-slate-400">
-              Single-tenant operator workspace
-            </div>
+            <div className="text-xs text-slate-400">Single-tenant operator workspace</div>
           </div>
         </header>
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>

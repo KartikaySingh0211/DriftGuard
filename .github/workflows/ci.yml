@@ -45,7 +45,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
@@ -55,6 +55,12 @@ jobs:
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint all workspaces
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
 
       - name: Build all workspaces
         run: npm run build
@@ -94,7 +100,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm

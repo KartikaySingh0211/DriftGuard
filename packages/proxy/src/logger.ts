@@ -17,9 +17,7 @@ import {
 import type { LogEntry, LogLevel, StructuredLogger } from "./types.js";
 
 function scrubLogToken(input: string, maxLen = 128): string {
-  const scrubbed = redactStringValue(input)
-    .value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
-    .trim();
+  const scrubbed = redactStringValue(input).value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").trim();
   return scrubbed.length > maxLen ? scrubbed.slice(0, maxLen) : scrubbed;
 }
 

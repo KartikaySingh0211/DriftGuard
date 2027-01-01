@@ -55,8 +55,7 @@ export function TrafficSplitBar({
         </span>
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-sm bg-slate-600" />
-          Baseline{" "}
-          <strong className="font-mono text-slate-200">{baselineOnly}%</strong>
+          Baseline <strong className="font-mono text-slate-200">{baselineOnly}%</strong>
         </span>
       </div>
     </div>

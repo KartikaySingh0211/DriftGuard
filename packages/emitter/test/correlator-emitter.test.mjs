@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MAX_INT4, ROW_FINGERPRINT_PATTERN } from "@driftguard/contracts";
-import {
-  BoundedMutationEmitter,
-  DbMutationCorrelator,
-  EmitterConfigError,
-} from "../dist/index.js";
+import { BoundedMutationEmitter, DbMutationCorrelator, EmitterConfigError } from "../dist/index.js";
 
 const MIG_A = "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab";
 const MIG_B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -67,19 +63,35 @@ describe("DbMutationCorrelator", () => {
 
     // Negative skew clamps to 0; huge skew clamps to MAX_INT4
     const skew1 = correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-key-neg-skew", runtimeSide: "baseline", occurredAt: "2026-12-31T10:00:05.000Z" }),
+      makeRecord({
+        traceKey: "dg-trace-key-neg-skew",
+        runtimeSide: "baseline",
+        occurredAt: "2026-12-31T10:00:05.000Z",
+      }),
     );
     assert.equal(skew1.emitted.length, 0);
     const skew2 = correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-key-neg-skew", runtimeSide: "candidate", occurredAt: "2026-12-31T10:00:00.000Z" }),
+      makeRecord({
+        traceKey: "dg-trace-key-neg-skew",
+        runtimeSide: "candidate",
+        occurredAt: "2026-12-31T10:00:00.000Z",
+      }),
     );
     assert.equal(skew2.emitted.find((e) => e.runtimeSide === "candidate").lagMs, 0);
 
     correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-key-big-skew", runtimeSide: "baseline", occurredAt: "2020-01-01T00:00:00.000Z" }),
+      makeRecord({
+        traceKey: "dg-trace-key-big-skew",
+        runtimeSide: "baseline",
+        occurredAt: "2020-01-01T00:00:00.000Z",
+      }),
     );
     const bigSkew = correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-key-big-skew", runtimeSide: "candidate", occurredAt: "2026-12-31T00:00:00.000Z" }),
+      makeRecord({
+        traceKey: "dg-trace-key-big-skew",
+        runtimeSide: "candidate",
+        occurredAt: "2026-12-31T00:00:00.000Z",
+      }),
     );
     assert.equal(bigSkew.emitted.find((e) => e.runtimeSide === "candidate").lagMs, MAX_INT4);
   });
@@ -105,9 +117,14 @@ describe("DbMutationCorrelator", () => {
     const correlator = new DbMutationCorrelator({ ttlMs: 10_000, clock: () => now });
 
     correlator.ingest(makeRecord({ runtimeSide: "baseline", rowFingerprint: FP_A }));
-    const paired = correlator.ingest(makeRecord({ runtimeSide: "candidate", rowFingerprint: FP_A }));
+    const paired = correlator.ingest(
+      makeRecord({ runtimeSide: "candidate", rowFingerprint: FP_A }),
+    );
     assert.equal(paired.emitted.length, 2);
-    assert.equal(paired.emitted.every((e) => e.driftAgainstBaseline === false), true);
+    assert.equal(
+      paired.emitted.every((e) => e.driftAgainstBaseline === false),
+      true,
+    );
 
     // Late duplicate candidate INSERT arrives within TTL
     now = 2_000;
@@ -130,33 +147,77 @@ describe("DbMutationCorrelator", () => {
     });
 
     // Fingerprint mismatch
-    correlator.ingest(makeRecord({ traceKey: "dg-trace-fp-mismatch", runtimeSide: "baseline", rowFingerprint: FP_A }));
+    correlator.ingest(
+      makeRecord({
+        traceKey: "dg-trace-fp-mismatch",
+        runtimeSide: "baseline",
+        rowFingerprint: FP_A,
+      }),
+    );
     const fpMismatch = correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-fp-mismatch", runtimeSide: "candidate", rowFingerprint: FP_B }),
+      makeRecord({
+        traceKey: "dg-trace-fp-mismatch",
+        runtimeSide: "candidate",
+        rowFingerprint: FP_B,
+      }),
     );
     assert.equal(fpMismatch.emitted.length, 2);
-    assert.equal(fpMismatch.emitted.find((e) => e.runtimeSide === "baseline").driftAgainstBaseline, false);
-    assert.equal(fpMismatch.emitted.find((e) => e.runtimeSide === "candidate").driftAgainstBaseline, true);
+    assert.equal(
+      fpMismatch.emitted.find((e) => e.runtimeSide === "baseline").driftAgainstBaseline,
+      false,
+    );
+    assert.equal(
+      fpMismatch.emitted.find((e) => e.runtimeSide === "candidate").driftAgainstBaseline,
+      true,
+    );
 
     // Operation mismatch
-    correlator.ingest(makeRecord({ traceKey: "dg-trace-op-mismatch", runtimeSide: "baseline", operation: "INSERT" }));
-    correlator.ingest(makeRecord({ traceKey: "dg-trace-op-mismatch", runtimeSide: "candidate", operation: "UPDATE" }));
+    correlator.ingest(
+      makeRecord({
+        traceKey: "dg-trace-op-mismatch",
+        runtimeSide: "baseline",
+        operation: "INSERT",
+      }),
+    );
+    correlator.ingest(
+      makeRecord({
+        traceKey: "dg-trace-op-mismatch",
+        runtimeSide: "candidate",
+        operation: "UPDATE",
+      }),
+    );
 
     // Third key triggers capacity eviction of oldest unmatched pending bucket (INSERT above)
     // after evicting the empty completed sentinel bucket for fp-mismatch
-    correlator.ingest(makeRecord({ traceKey: "dg-trace-tbl-mismatch", runtimeSide: "baseline", tableName: "public.a" }));
+    correlator.ingest(
+      makeRecord({
+        traceKey: "dg-trace-tbl-mismatch",
+        runtimeSide: "baseline",
+        tableName: "public.a",
+      }),
+    );
     const capRes = correlator.ingest(
-      makeRecord({ traceKey: "dg-trace-tbl-mismatch", runtimeSide: "candidate", tableName: "public.b" }),
+      makeRecord({
+        traceKey: "dg-trace-tbl-mismatch",
+        runtimeSide: "candidate",
+        tableName: "public.b",
+      }),
     );
     assert.equal(capRes.emitted.length >= 1, true);
-    assert.equal(capRes.emitted.every((e) => e.driftAgainstBaseline === true), true);
+    assert.equal(
+      capRes.emitted.every((e) => e.driftAgainstBaseline === true),
+      true,
+    );
     assert.equal(correlator.snapshot().evictedCapacity >= 1, true);
 
     // flushExpired emits remaining unmatched entries as drift
     now = 1_000;
     const expired = correlator.flushExpired();
     assert.equal(expired.length >= 1, true);
-    assert.equal(expired.every((e) => e.driftAgainstBaseline === true), true);
+    assert.equal(
+      expired.every((e) => e.driftAgainstBaseline === true),
+      true,
+    );
     assert.equal(correlator.snapshot().pendingEvents, 0);
   });
 
@@ -210,7 +271,11 @@ describe("DbMutationCorrelator", () => {
     assert.equal(snap.correlatedDrift, 0);
     assert.equal(snap.evictedCapacity, 0); // Sentinels evicted cleanly before pending buckets
     assert.equal(snap.pendingEvents, 0);
-    assert.equal(elapsedMs < 2000, true, `Sentinel eviction took too long: ${elapsedMs.toFixed(1)}ms`);
+    assert.equal(
+      elapsedMs < 2000,
+      true,
+      `Sentinel eviction took too long: ${elapsedMs.toFixed(1)}ms`,
+    );
   });
 });
 

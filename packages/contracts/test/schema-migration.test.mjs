@@ -114,13 +114,7 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
       WHERE table_schema = 'public' AND table_name = 'traffic_traces'
     `);
     const colNames = new Set(colsRes.rows.map((r) => r.column_name));
-    for (const forbidden of [
-      "authorization",
-      "cookie",
-      "raw_url",
-      "query_string",
-      "raw_body",
-    ]) {
+    for (const forbidden of ["authorization", "cookie", "raw_url", "query_string", "raw_body"]) {
       assert.equal(
         colNames.has(forbidden),
         false,
@@ -518,18 +512,14 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
     // 11. gate_evaluations append-only trigger blocks both UPDATE and DELETE.
     await expectPgError(
       () =>
-        db.query(
-          `UPDATE gate_evaluations SET decision = 'PASS' WHERE migration_id = $1`,
-          [MIGRATION_A_ID],
-        ),
+        db.query(`UPDATE gate_evaluations SET decision = 'PASS' WHERE migration_id = $1`, [
+          MIGRATION_A_ID,
+        ]),
       "23001",
       "gate_evaluations UPDATE blocked by append-only trigger",
     );
     await expectPgError(
-      () =>
-        db.query(`DELETE FROM gate_evaluations WHERE migration_id = $1`, [
-          MIGRATION_A_ID,
-        ]),
+      () => db.query(`DELETE FROM gate_evaluations WHERE migration_id = $1`, [MIGRATION_A_ID]),
       "23001",
       "gate_evaluations DELETE blocked by append-only trigger",
     );
@@ -547,14 +537,10 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
     );
 
     // 13. set_updated_at trigger executes cleanly on migrations UPDATE.
-    const beforeUpd = await db.query(
-      `SELECT updated_at FROM migrations WHERE id = $1`,
-      [MIGRATION_A_ID],
-    );
-    await db.query(
-      `UPDATE migrations SET shadow_percent = 30 WHERE id = $1`,
-      [MIGRATION_A_ID],
-    );
+    const beforeUpd = await db.query(`SELECT updated_at FROM migrations WHERE id = $1`, [
+      MIGRATION_A_ID,
+    ]);
+    await db.query(`UPDATE migrations SET shadow_percent = 30 WHERE id = $1`, [MIGRATION_A_ID]);
     const afterUpd = await db.query(
       `SELECT shadow_percent, updated_at FROM migrations WHERE id = $1`,
       [MIGRATION_A_ID],

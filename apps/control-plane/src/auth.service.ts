@@ -31,11 +31,7 @@ import {
   type PrincipalScope,
 } from "./config.js";
 import { ControlPlaneHttpError } from "./errors.js";
-import {
-  parseRawQueryPairs,
-  toContractHeaderMap,
-  type RawHeaderMap,
-} from "./http-utils.js";
+import { parseRawQueryPairs, toContractHeaderMap, type RawHeaderMap } from "./http-utils.js";
 import { safeUtf16Slice } from "./logger.js";
 
 export const RESERVED_AUTO_GATE_ACTOR = "auto-gate" as const;
@@ -140,9 +136,7 @@ export class AuthService {
       }
     }
     this.activeHmacKeys = hmacMap;
-    this.activeBearerTokens = Object.freeze(
-      config.bearerTokens.filter((token) => !token.disabled),
-    );
+    this.activeBearerTokens = Object.freeze(config.bearerTokens.filter((token) => !token.disabled));
     this.maxSkewSeconds = config.maxSkewSeconds;
   }
 
@@ -215,11 +209,7 @@ export class AuthService {
     if (authMode.mode === "bearer") {
       const authHeaders = rawHeaderMap["authorization"];
       if (authHeaders === undefined || authHeaders.length !== 1) {
-        throw new ControlPlaneHttpError(
-          401,
-          "UNAUTHORIZED",
-          "Invalid Authorization header.",
-        );
+        throw new ControlPlaneHttpError(401, "UNAUTHORIZED", "Invalid Authorization header.");
       }
 
       const rawHeader = authHeaders[0]?.trim() ?? "";
@@ -287,10 +277,7 @@ export class AuthService {
    * Enforce action-level principal authorization strictly before migration scope
    * and database existence lookups (`403 FORBIDDEN` before `404 NOT_FOUND`).
    */
-  public assertScope(
-    principal: AuthPrincipal,
-    requiredScope: PrincipalScope,
-  ): void {
+  public assertScope(principal: AuthPrincipal, requiredScope: PrincipalScope): void {
     if (principal.scopes.includes(requiredScope)) {
       return;
     }
@@ -307,10 +294,7 @@ export class AuthService {
    */
   public assertMigrationScope(principal: AuthPrincipal, migrationId: string): void {
     const normalized = migrationId.toLowerCase();
-    if (
-      principal.migrationIds.includes("*") ||
-      principal.migrationIds.includes(normalized)
-    ) {
+    if (principal.migrationIds.includes("*") || principal.migrationIds.includes(normalized)) {
       return;
     }
     throw new ControlPlaneHttpError(
@@ -326,12 +310,9 @@ export class AuthService {
    * `"auto-gate"` identifier (strictly reserved for `is_override = false`).
    */
   public bindActor(principal: AuthPrincipal, clientLabel?: string): string {
-    const rawBase = principal.principalId
-      .replace(CONTROL_CHAR_GLOBAL_PATTERN, "")
-      .trim();
+    const rawBase = principal.principalId.replace(CONTROL_CHAR_GLOBAL_PATTERN, "").trim();
     const safeBase =
-      rawBase.length === 0 ||
-      rawBase.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
+      rawBase.length === 0 || rawBase.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
         ? `principal:${rawBase || "unknown"}`
         : rawBase;
     const boundedBase = safeUtf16Slice(safeBase, MAX_OVERRIDE_ACTOR_LENGTH);
@@ -340,11 +321,7 @@ export class AuthService {
       return boundedBase;
     }
     if (typeof clientLabel !== "string") {
-      throw new ControlPlaneHttpError(
-        400,
-        "INVALID_PAYLOAD",
-        "Actor label must be a string.",
-      );
+      throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Actor label must be a string.");
     }
 
     const collapsed = stripLoneSurrogates(clientLabel)
@@ -376,10 +353,7 @@ export class AuthService {
       .replace(/\s+/g, " ")
       .trim();
 
-    if (
-      scrubbedLabel.length === 0 ||
-      scrubbedLabel.toLowerCase() === RESERVED_AUTO_GATE_ACTOR
-    ) {
+    if (scrubbedLabel.length === 0 || scrubbedLabel.toLowerCase() === RESERVED_AUTO_GATE_ACTOR) {
       if (scrubbedLabel.toLowerCase() === RESERVED_AUTO_GATE_ACTOR) {
         throw new ControlPlaneHttpError(
           400,

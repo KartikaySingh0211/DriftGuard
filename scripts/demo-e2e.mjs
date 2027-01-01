@@ -26,11 +26,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import {
-  AUTH_HEADERS,
-  REDACTION_VERSION,
-  computeHmacSignature,
-} from "@driftguard/contracts";
+import { AUTH_HEADERS, REDACTION_VERSION, computeHmacSignature } from "@driftguard/contracts";
 import { computeRowFingerprint } from "@driftguard/emitter";
 import { createProxy } from "@driftguard/proxy";
 import { createControlPlaneApp } from "@driftguard/control-plane";
@@ -43,12 +39,7 @@ const PYTHON_SERVER_PATH = path.join(REPO_ROOT, "examples", "orders-python", "se
 const RUST_DOCKER_DIR = path.join(REPO_ROOT, "examples", "orders-rust");
 const CONSOLE_DIR = path.join(REPO_ROOT, "apps", "console");
 const NEXT_BIN_PATH = path.join(REPO_ROOT, "node_modules", "next", "dist", "bin", "next");
-const REPORT_OUTPUT_PATH = path.join(
-  REPO_ROOT,
-  "docs",
-  "benchmarks",
-  "phase-4.2-e2e-results.json",
-);
+const REPORT_OUTPUT_PATH = path.join(REPO_ROOT, "docs", "benchmarks", "phase-4.2-e2e-results.json");
 
 const PG_IMAGE = "postgres:16-alpine";
 const PG_DB_NAME = "driftguard_demo";
@@ -86,9 +77,7 @@ const SCENARIO_MIGRATIONS = Object.freeze({
   },
 });
 
-const ALL_SCENARIO_IDS = Object.freeze(
-  Object.values(SCENARIO_MIGRATIONS).map((entry) => entry.id),
-);
+const ALL_SCENARIO_IDS = Object.freeze(Object.values(SCENARIO_MIGRATIONS).map((entry) => entry.id));
 
 const DEFAULT_POLICY = Object.freeze({
   shadowPercent: 100,
@@ -150,8 +139,12 @@ function runExecFile(bin, args, options = {}) {
       shell: false,
     });
   } catch (err) {
-    const stderr = err && typeof err === "object" && "stderr" in err ? String(err.stderr ?? "") : "";
-    const status = err && typeof err === "object" && "status" in err ? String(err.status ?? "") : "unknown";
+    const stderr =
+      err && typeof err === "object" && "stderr" in err ? String(err.stderr ?? "") : "";
+    const status =
+      err && typeof err === "object" && "status" in err ? String(err.status ?? "") : "unknown";
+    // Intentionally omit `cause` so raw child stderr/secret values cannot leak via error inspection.
+    // eslint-disable-next-line preserve-caught-error
     throw new Error(
       scrubSecrets(`Command ${bin} failed (exit=${status}): ${stderr.trim() || err.message}`),
     );
@@ -380,7 +373,17 @@ function computePercentile(sortedValues, percentile) {
 
 function buildMinimalChildEnv(overrides) {
   const env = {};
-  for (const key of ["PATH", "Path", "SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE"]) {
+  for (const key of [
+    "PATH",
+    "Path",
+    "SYSTEMROOT",
+    "SystemRoot",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "USERPROFILE",
+  ]) {
     if (process.env[key] !== undefined) {
       env[key] = process.env[key];
     }
@@ -407,7 +410,9 @@ function startPythonBaseline(pythonBin, port) {
   child.once("exit", (code) => {
     spawnedChildren.delete(child);
     if (!shuttingDown && code !== 0 && code !== null) {
-      logInfo(`orders-python exited unexpectedly (code=${code}): ${Buffer.concat(stderrChunks).toString("utf8").trim()}`);
+      logInfo(
+        `orders-python exited unexpectedly (code=${code}): ${Buffer.concat(stderrChunks).toString("utf8").trim()}`,
+      );
     }
   });
   return child;
@@ -642,7 +647,13 @@ async function waitForProxySinkFlush(proxy, expectedCount, timeoutMs = 15_000) {
   );
 }
 
-async function waitForPersistedTraces(cpPort, migrationId, bearerToken, minCount, timeoutMs = 10_000) {
+async function waitForPersistedTraces(
+  cpPort,
+  migrationId,
+  bearerToken,
+  minCount,
+  timeoutMs = 10_000,
+) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const res = await httpRequest({
@@ -652,12 +663,18 @@ async function waitForPersistedTraces(cpPort, migrationId, bearerToken, minCount
         authorization: `Bearer ${bearerToken}`,
       },
     });
-    if (res.status === 200 && Array.isArray(res.json?.traces) && res.json.traces.length >= minCount) {
+    if (
+      res.status === 200 &&
+      Array.isArray(res.json?.traces) &&
+      res.json.traces.length >= minCount
+    ) {
       return res.json.traces;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`Timed out waiting for >= ${minCount} persisted traces for migration ${migrationId}`);
+  throw new Error(
+    `Timed out waiting for >= ${minCount} persisted traces for migration ${migrationId}`,
+  );
 }
 
 async function evaluateGate(cpPort, migrationId, bearerToken) {
@@ -833,6 +850,8 @@ async function runScenarioWithStack({
   let cp = null;
 
   let primaryError = null;
+  let cleanupError = null;
+  let result;
   try {
     const proxyAdminPort = await getFreeLoopbackPort();
     cp = await startControlPlane({
@@ -867,7 +886,7 @@ async function runScenarioWithStack({
     });
     const proxyInfo = await proxy.start();
 
-    return await execute({
+    result = await execute({
       migration,
       proxy,
       proxyInfo,
@@ -903,10 +922,14 @@ async function runScenarioWithStack({
       const summary = cleanupErrors.join("; ");
       logInfo(`Cleanup errors in scenario ${scenarioKey}: ${summary}`);
       if (primaryError === null) {
-        throw new Error(`Cleanup failed in scenario ${scenarioKey}: ${summary}`);
+        cleanupError = new Error(`Cleanup failed in scenario ${scenarioKey}: ${summary}`);
       }
     }
   }
+  if (cleanupError !== null) {
+    throw cleanupError;
+  }
+  return result;
 }
 
 async function runConsoleVerification({ cpUrl, bearerToken }) {
@@ -1076,15 +1099,26 @@ async function main() {
       assert.equal(traffic.baselineErrors, 0, "healthy_parity must have 0 baseline errors");
 
       const metrics = await waitForProxySinkFlush(proxy, traffic.totalRequests);
-      assert.ok(metrics.shadowIsolatedWrites >= 10, "healthy_parity must record isolated shadow writes");
+      assert.ok(
+        metrics.shadowIsolatedWrites >= 10,
+        "healthy_parity must record isolated shadow writes",
+      );
 
       await waitForPersistedTraces(cp.port, migration.id, bearerToken, traffic.totalRequests);
       const gate = await evaluateGate(cp.port, migration.id, bearerToken);
 
       assert.equal(gate.evaluation.decision, "PASS", "healthy_parity must PASS gate");
-      assert.equal(Number(gate.evaluation.parity_rate), 1, "healthy_parity parity_rate must equal 1");
+      assert.equal(
+        Number(gate.evaluation.parity_rate),
+        1,
+        "healthy_parity parity_rate must equal 1",
+      );
       assert.equal(gate.evaluation.db_drift_count, 0, "healthy_parity db_drift_count must equal 0");
-      assert.equal(Number(gate.evaluation.error_rate_delta), 0, "healthy_parity error_rate_delta must equal 0");
+      assert.equal(
+        Number(gate.evaluation.error_rate_delta),
+        0,
+        "healthy_parity error_rate_delta must equal 0",
+      );
 
       return {
         faultMode: "healthy",
@@ -1131,8 +1165,16 @@ async function main() {
       const policyAfter = await getProxyPolicy(proxyInfo.adminPort, proxyAdminToken);
 
       assert.equal(gate.evaluation.decision, "ROLLBACK", "rounding_drift must trigger ROLLBACK");
-      assert.equal(gate.migrationStatus, "rolled_back", "rounding_drift migrationStatus must be rolled_back");
-      assert.equal(gate.webhookStatus, "succeeded", "rounding_drift webhookStatus must be succeeded");
+      assert.equal(
+        gate.migrationStatus,
+        "rolled_back",
+        "rounding_drift migrationStatus must be rolled_back",
+      );
+      assert.equal(
+        gate.webhookStatus,
+        "succeeded",
+        "rounding_drift webhookStatus must be succeeded",
+      );
       assert.equal(policyAfter.shadowPercent, 0, "rounding_drift must set proxy shadowPercent=0");
       assert.equal(policyAfter.canaryPercent, 0, "rounding_drift must set proxy canaryPercent=0");
 
@@ -1178,8 +1220,16 @@ async function main() {
       const policyAfter = await getProxyPolicy(proxyInfo.adminPort, proxyAdminToken);
 
       assert.equal(gate.evaluation.decision, "ROLLBACK", "http_500_spike must trigger ROLLBACK");
-      assert.equal(gate.migrationStatus, "rolled_back", "http_500_spike migrationStatus must be rolled_back");
-      assert.equal(gate.webhookStatus, "succeeded", "http_500_spike webhookStatus must be succeeded");
+      assert.equal(
+        gate.migrationStatus,
+        "rolled_back",
+        "http_500_spike migrationStatus must be rolled_back",
+      );
+      assert.equal(
+        gate.webhookStatus,
+        "succeeded",
+        "http_500_spike webhookStatus must be succeeded",
+      );
       assert.equal(policyAfter.shadowPercent, 0, "http_500_spike must set proxy shadowPercent=0");
       assert.equal(policyAfter.canaryPercent, 0, "http_500_spike must set proxy canaryPercent=0");
 
@@ -1220,7 +1270,12 @@ async function main() {
       assert.equal(traffic.baselineErrors, 0, "db_row_mismatch must have 0 baseline errors");
 
       const metrics = await waitForProxySinkFlush(proxy, traffic.totalRequests);
-      const httpTraces = await waitForPersistedTraces(cp.port, migration.id, bearerToken, traffic.totalRequests);
+      const httpTraces = await waitForPersistedTraces(
+        cp.port,
+        migration.id,
+        bearerToken,
+        traffic.totalRequests,
+      );
       assert.ok(
         httpTraces.every((trace) => trace.parity_status === "match"),
         "db_row_mismatch HTTP traces must show 100% HTTP parity",
@@ -1262,53 +1317,73 @@ async function main() {
         createdAt: "2026-01-01T00:00:00Z",
       };
       const corrTraceKey = `dbdrift-corr-${randomUUID()}`;
-      await ingestSignedBatch(cp.port, "demo-hmac-db_row_mismatch", hmacSecretsByScenario.db_row_mismatch, {
-        migrationId: migration.id,
-        batchId: `demo-dbdrift-${randomUUID()}`,
-        traces: [
-          {
-            traceKey: corrTraceKey,
-            routePattern: "/v1/orders/:id",
-            httpMethod: "GET",
-            mode: "shadow",
-            sideEffectMode: "isolated",
-            capturedAt: new Date().toISOString(),
-            baseline: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
-            candidate: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
-            capturedHeaders: null,
-            redactionApplied: true,
-            redactionVersion: REDACTION_VERSION,
-            redactedFieldCount: 0,
-            dbMutations: [
-              {
-                runtimeSide: "baseline",
-                tableName: "orders",
-                operation: "INSERT",
-                rowFingerprint: baselineFp.rowFingerprint,
-                lagMs: 2,
-                driftAgainstBaseline: false,
-              },
-              {
-                runtimeSide: "candidate",
-                tableName: "orders",
-                operation: "INSERT",
-                rowFingerprint: candidateFp.rowFingerprint,
-                lagMs: 3,
-                driftAgainstBaseline: true,
-              },
-            ],
-          },
-        ],
-      });
+      await ingestSignedBatch(
+        cp.port,
+        "demo-hmac-db_row_mismatch",
+        hmacSecretsByScenario.db_row_mismatch,
+        {
+          migrationId: migration.id,
+          batchId: `demo-dbdrift-${randomUUID()}`,
+          traces: [
+            {
+              traceKey: corrTraceKey,
+              routePattern: "/v1/orders/:id",
+              httpMethod: "GET",
+              mode: "shadow",
+              sideEffectMode: "isolated",
+              capturedAt: new Date().toISOString(),
+              baseline: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
+              candidate: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
+              capturedHeaders: null,
+              redactionApplied: true,
+              redactionVersion: REDACTION_VERSION,
+              redactedFieldCount: 0,
+              dbMutations: [
+                {
+                  runtimeSide: "baseline",
+                  tableName: "orders",
+                  operation: "INSERT",
+                  rowFingerprint: baselineFp.rowFingerprint,
+                  lagMs: 2,
+                  driftAgainstBaseline: false,
+                },
+                {
+                  runtimeSide: "candidate",
+                  tableName: "orders",
+                  operation: "INSERT",
+                  rowFingerprint: candidateFp.rowFingerprint,
+                  lagMs: 3,
+                  driftAgainstBaseline: true,
+                },
+              ],
+            },
+          ],
+        },
+      );
 
       const gate = await evaluateGate(cp.port, migration.id, bearerToken);
       const policyAfter = await getProxyPolicy(proxyInfo.adminPort, proxyAdminToken);
 
-      assert.equal(gate.evaluation.decision, "ROLLBACK", "db_row_mismatch must trigger immediate ROLLBACK");
-      assert.ok(gate.evaluation.sample_count < DEFAULT_POLICY.minSampleSize, "db_row_mismatch sample_count must remain < min_sample_size");
+      assert.equal(
+        gate.evaluation.decision,
+        "ROLLBACK",
+        "db_row_mismatch must trigger immediate ROLLBACK",
+      );
+      assert.ok(
+        gate.evaluation.sample_count < DEFAULT_POLICY.minSampleSize,
+        "db_row_mismatch sample_count must remain < min_sample_size",
+      );
       assert.ok(gate.evaluation.db_drift_count >= 1, "db_row_mismatch db_drift_count must be >= 1");
-      assert.equal(gate.migrationStatus, "rolled_back", "db_row_mismatch migrationStatus must be rolled_back");
-      assert.equal(gate.webhookStatus, "succeeded", "db_row_mismatch webhookStatus must be succeeded");
+      assert.equal(
+        gate.migrationStatus,
+        "rolled_back",
+        "db_row_mismatch migrationStatus must be rolled_back",
+      );
+      assert.equal(
+        gate.webhookStatus,
+        "succeeded",
+        "db_row_mismatch webhookStatus must be succeeded",
+      );
       assert.equal(policyAfter.shadowPercent, 0, "db_row_mismatch must set proxy shadowPercent=0");
 
       return {
@@ -1323,7 +1398,8 @@ async function main() {
         httpParityRate: Number(gate.evaluation.parity_rate),
         baselineErrors: traffic.baselineErrors,
         fingerprintAlgorithm: baselineFp.algorithm,
-        baselineCandidateFingerprintsMatch: baselineFp.rowFingerprint === candidateFp.rowFingerprint,
+        baselineCandidateFingerprintsMatch:
+          baselineFp.rowFingerprint === candidateFp.rowFingerprint,
         dbDriftCount: gate.evaluation.db_drift_count,
         gateDecision: gate.evaluation.decision,
         migrationStatus: gate.migrationStatus,
@@ -1383,8 +1459,14 @@ async function main() {
       const p99Ms = computePercentile(sorted, 99);
       const metrics = await waitForProxySinkFlush(proxy, totalRequests, 10_000);
 
-      assert.ok(p99Ms < 200, `candidate_hang baseline p99 (${p99Ms}ms) must remain below candidateTimeoutMs (200ms)`);
-      assert.ok(metrics.shadow.timedOut > 0, "candidate_hang must record candidate timeouts in proxy metrics");
+      assert.ok(
+        p99Ms < 200,
+        `candidate_hang baseline p99 (${p99Ms}ms) must remain below candidateTimeoutMs (200ms)`,
+      );
+      assert.ok(
+        metrics.shadow.timedOut > 0,
+        "candidate_hang must record candidate timeouts in proxy metrics",
+      );
 
       return {
         faultMode: "candidate_hang",
@@ -1479,7 +1561,9 @@ process.once("SIGTERM", () => {
 try {
   await main();
 } catch (err) {
-  process.stderr.write(`[demo-e2e] FAILED: ${scrubSecrets(err instanceof Error ? err.stack ?? err.message : String(err))}\n`);
+  process.stderr.write(
+    `[demo-e2e] FAILED: ${scrubSecrets(err instanceof Error ? (err.stack ?? err.message) : String(err))}\n`,
+  );
   process.exitCode = 1;
 } finally {
   shuttingDown = true;

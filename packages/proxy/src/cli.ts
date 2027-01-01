@@ -27,10 +27,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import {
-  CONTROL_CHAR_GLOBAL_PATTERN,
-  redactStringValue,
-} from "@driftguard/contracts";
+import { CONTROL_CHAR_GLOBAL_PATTERN, redactStringValue } from "@driftguard/contracts";
 import { hasPrototypePollutionKey } from "./http-utils.js";
 import { createProxy } from "./proxy.js";
 import { ProxyConfigError, type ProxyConfig } from "./types.js";
@@ -155,9 +152,7 @@ function parseArgs(argv: string[]): { help: boolean; config: Partial<ProxyConfig
       default: {
         const eqIdx = arg.indexOf("=");
         const safeFlag = eqIdx === -1 ? arg : arg.slice(0, eqIdx);
-        throw new ProxyConfigError(
-          `Unknown argument: ${redactStringValue(safeFlag).value}`,
-        );
+        throw new ProxyConfigError(`Unknown argument: ${redactStringValue(safeFlag).value}`);
       }
     }
   }
@@ -176,19 +171,13 @@ function parseArgs(argv: string[]): { help: boolean; config: Partial<ProxyConfig
     envConfig.listenHost = env["DRIFTGUARD_LISTEN_HOST"];
   }
   if (env["DRIFTGUARD_LISTEN_PORT"] !== undefined) {
-    envConfig.listenPort = parseIntegerArg(
-      env["DRIFTGUARD_LISTEN_PORT"],
-      "DRIFTGUARD_LISTEN_PORT",
-    );
+    envConfig.listenPort = parseIntegerArg(env["DRIFTGUARD_LISTEN_PORT"], "DRIFTGUARD_LISTEN_PORT");
   }
   if (env["DRIFTGUARD_ADMIN_HOST"] !== undefined) {
     envConfig.adminHost = env["DRIFTGUARD_ADMIN_HOST"];
   }
   if (env["DRIFTGUARD_ADMIN_PORT"] !== undefined) {
-    envConfig.adminPort = parseIntegerArg(
-      env["DRIFTGUARD_ADMIN_PORT"],
-      "DRIFTGUARD_ADMIN_PORT",
-    );
+    envConfig.adminPort = parseIntegerArg(env["DRIFTGUARD_ADMIN_PORT"], "DRIFTGUARD_ADMIN_PORT");
   }
   if (env["DRIFTGUARD_ADMIN_TOKEN"] !== undefined) {
     envConfig.adminToken = env["DRIFTGUARD_ADMIN_TOKEN"];
@@ -214,9 +203,7 @@ function parseArgs(argv: string[]): { help: boolean; config: Partial<ProxyConfig
   if (env["DRIFTGUARD_DROP_POLICY"] !== undefined) {
     const policy = env["DRIFTGUARD_DROP_POLICY"];
     if (policy !== "drop_newest" && policy !== "drop_oldest") {
-      throw new ProxyConfigError(
-        'DRIFTGUARD_DROP_POLICY must be "drop_newest" or "drop_oldest"',
-      );
+      throw new ProxyConfigError('DRIFTGUARD_DROP_POLICY must be "drop_newest" or "drop_oldest"');
     }
     envConfig.dropPolicy = policy;
   }

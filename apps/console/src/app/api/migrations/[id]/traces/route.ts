@@ -14,10 +14,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const requestId = getRequestId(req);
   const { id } = await context.params;
   const migrationId = validateUuidParam(id, "migrationId");
@@ -31,12 +28,7 @@ export async function GET(
   }
   const rebuilt = parseTraceListQuery(req.nextUrl.searchParams);
   if (!rebuilt.ok) {
-    return jsonErrorResponse(
-      rebuilt.httpStatus,
-      rebuilt.errorCode,
-      rebuilt.message,
-      requestId,
-    );
+    return jsonErrorResponse(rebuilt.httpStatus, rebuilt.errorCode, rebuilt.message, requestId);
   }
 
   const cfg = requireConfig(requestId);

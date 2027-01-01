@@ -67,7 +67,9 @@ describe("driftguard-replay CLI", () => {
     const textRun = runCli(["--fixtures", CORE_FIXTURES_PATH, "--format", "text"]);
     assert.equal(textRun.status, 0, `stderr: ${textRun.stderr}`);
     assert.equal(textRun.stderr, "");
-    assert.ok(textRun.stdout.includes("DriftGuard Replay Report: driftguard-core-semantic-diff-cases"));
+    assert.ok(
+      textRun.stdout.includes("DriftGuard Replay Report: driftguard-core-semantic-diff-cases"),
+    );
     assert.ok(textRun.stdout.includes("0 failed"));
 
     const jsonRun1 = runCli(["--fixtures", CORE_FIXTURES_PATH, "--format", "json"]);
@@ -143,7 +145,10 @@ describe("driftguard-replay CLI", () => {
       { label: "missing flag value", args: ["--fixtures"] },
       { label: "flag value starting with dash", args: ["--fixtures", "--format", "json"] },
       { label: "bad --format", args: ["--fixtures", CORE_FIXTURES_PATH, "--format", "xml"] },
-      { label: "--help combined with another flag", args: ["--help", "--fixtures", CORE_FIXTURES_PATH] },
+      {
+        label: "--help combined with another flag",
+        args: ["--help", "--fixtures", CORE_FIXTURES_PATH],
+      },
     ];
 
     for (const tc of argCases) {
@@ -154,7 +159,10 @@ describe("driftguard-replay CLI", () => {
         `Expected exit 2 for ${tc.label}, got ${res.status}; stdout=${res.stdout}; stderr=${res.stderr}`,
       );
       assert.equal(res.stdout, "");
-      assert.ok(res.stderr.startsWith("Error ["), `Expected safe error format for ${tc.label}, got: ${res.stderr}`);
+      assert.ok(
+        res.stderr.startsWith("Error ["),
+        `Expected safe error format for ${tc.label}, got: ${res.stderr}`,
+      );
     }
   });
 
@@ -249,7 +257,11 @@ describe("driftguard-replay CLI", () => {
       );
       assert.equal(res.stdout, "");
       if (tc.forbidden !== undefined) {
-        assert.equal(res.stderr.includes(tc.forbidden), false, `Secret leaked on stderr for ${tc.name}`);
+        assert.equal(
+          res.stderr.includes(tc.forbidden),
+          false,
+          `Secret leaked on stderr for ${tc.name}`,
+        );
       }
     }
   });
@@ -296,40 +308,40 @@ describe("driftguard-replay CLI", () => {
     assert.equal(res.status, 2);
     assert.equal(res.stdout, "");
     assert.equal(res.stderr.includes("\x1b"), false, "ANSI escape byte leaked to stderr");
-    assert.equal(res.stderr.includes("SYNTHETIC_CLI_ERROR_SECRET_TOKEN_XYZ"), false, "Bearer secret leaked to stderr");
-    assert.equal(res.stderr.includes("SECRET_BODY_VALUE_SHOULD_NOT_APPEAR"), false, "Body value leaked to stderr");
+    assert.equal(
+      res.stderr.includes("SYNTHETIC_CLI_ERROR_SECRET_TOKEN_XYZ"),
+      false,
+      "Bearer secret leaked to stderr",
+    );
+    assert.equal(
+      res.stderr.includes("SECRET_BODY_VALUE_SHOULD_NOT_APPEAR"),
+      false,
+      "Body value leaked to stderr",
+    );
   });
 
   it("writes --out atomically cleanly and leaves zero stray temp files behind", () => {
     const outDir = fs.mkdtempSync(path.join(tmpDir, "out-"));
     const outPath = path.join(outDir, "report.json");
 
-    const res = runCli([
-      "--fixtures",
-      CORE_FIXTURES_PATH,
-      "--format",
-      "json",
-      "--out",
-      outPath,
-    ]);
+    const res = runCli(["--fixtures", CORE_FIXTURES_PATH, "--format", "json", "--out", outPath]);
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);
     assert.equal(res.stdout, "");
     assert.equal(res.stderr, "");
 
     const files = fs.readdirSync(outDir);
-    assert.deepEqual(files, ["report.json"], `Stray temp files left behind: ${JSON.stringify(files)}`);
+    assert.deepEqual(
+      files,
+      ["report.json"],
+      `Stray temp files left behind: ${JSON.stringify(files)}`,
+    );
 
     const written = JSON.parse(fs.readFileSync(outPath, "utf8"));
     assert.equal(written.schemaVersion, "1.0.0");
     assert.equal(written.failed, 0);
 
     // Reject directory as --out target.
-    const outDirTargetRes = runCli([
-      "--fixtures",
-      CORE_FIXTURES_PATH,
-      "--out",
-      outDir,
-    ]);
+    const outDirTargetRes = runCli(["--fixtures", CORE_FIXTURES_PATH, "--out", outDir]);
     assert.equal(outDirTargetRes.status, 2);
     assert.ok(outDirTargetRes.stderr.includes("FIXTURE_IO_ERROR"));
   });
@@ -393,7 +405,11 @@ describe("driftguard-replay CLI", () => {
       assert.equal(res.status, 2);
       assert.equal(res.stdout, "");
       assert.equal(res.stderr.includes("98765"), false, `Split stripe key leaked: ${res.stderr}`);
-      assert.equal(res.stderr.includes("43210987654"), false, `Split stripe tail leaked: ${res.stderr}`);
+      assert.equal(
+        res.stderr.includes("43210987654"),
+        false,
+        `Split stripe tail leaked: ${res.stderr}`,
+      );
       assert.equal(
         res.stderr.includes("SYNTHETIC_UNKNOWN_PROP_SECRET_9999"),
         false,

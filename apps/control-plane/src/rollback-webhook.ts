@@ -19,10 +19,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { CONTROL_PLANE_CONFIG, type ControlPlaneConfig } from "./config.js";
 
 export const MAX_WEBHOOK_RESPONSE_BYTES = 4_096 as const;
-const ROLLBACK_POLICY_BODY = Buffer.from(
-  '{"shadowPercent":0,"canaryPercent":0}',
-  "utf8",
-);
+const ROLLBACK_POLICY_BODY = Buffer.from('{"shadowPercent":0,"canaryPercent":0}', "utf8");
 
 export type RollbackWebhookStatus = "succeeded" | "failed" | "skipped";
 
@@ -122,9 +119,7 @@ export class RollbackWebhookClient {
 
             res.on("data", (chunk: Buffer | string) => {
               bytesRead +=
-                typeof chunk === "string"
-                  ? Buffer.byteLength(chunk, "utf8")
-                  : chunk.byteLength;
+                typeof chunk === "string" ? Buffer.byteLength(chunk, "utf8") : chunk.byteLength;
               if (bytesRead > MAX_WEBHOOK_RESPONSE_BYTES && !res.destroyed) {
                 truncated = true;
                 res.destroy();

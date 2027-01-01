@@ -40,10 +40,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import type pg from "pg";
 import { DatabaseService } from "./database.service.js";
 import { ControlPlaneHttpError } from "./errors.js";
-import {
-  rejectNullBytesAndLoneSurrogates,
-  type PaginationParams,
-} from "./http-utils.js";
+import { rejectNullBytesAndLoneSurrogates, type PaginationParams } from "./http-utils.js";
 import { StructuredLogger, extractPgCode } from "./logger.js";
 
 export interface TraceListFilters {
@@ -82,14 +79,12 @@ interface RawMigrationRow extends Omit<MigrationRow, "created_at" | "updated_at"
   updated_at: Date | string;
 }
 
-interface RawTrafficTraceRow
-  extends Omit<TrafficTraceRow, "captured_at" | "ingested_at"> {
+interface RawTrafficTraceRow extends Omit<TrafficTraceRow, "captured_at" | "ingested_at"> {
   captured_at: Date | string;
   ingested_at: Date | string;
 }
 
-interface RawDbMutationEventRow
-  extends Omit<DbMutationEventRow, "occurred_at" | "ingested_at"> {
+interface RawDbMutationEventRow extends Omit<DbMutationEventRow, "occurred_at" | "ingested_at"> {
   occurred_at: Date | string;
   ingested_at: Date | string;
 }
@@ -245,9 +240,7 @@ function prepareTraceForPersistence(trace: IngestionTracePayload): {
       : null;
 
   const rawDiffSummary: unknown =
-    serverComparison !== undefined
-      ? serverComparison.diffSummary
-      : (trace.diffSummary ?? null);
+    serverComparison !== undefined ? serverComparison.diffSummary : (trace.diffSummary ?? null);
 
   const diffSummaryRes =
     rawDiffSummary !== null
@@ -280,8 +273,7 @@ function prepareTraceForPersistence(trace: IngestionTracePayload): {
     Math.max(trace.redactedFieldCount, serverRedactedCount),
   );
 
-  const anyMutationDrift =
-    mutationInputs?.some((m) => m.driftAgainstBaseline) ?? false;
+  const anyMutationDrift = mutationInputs?.some((m) => m.driftAgainstBaseline) ?? false;
 
   const parityStatus: ParityStatus =
     serverComparison !== undefined
@@ -289,9 +281,7 @@ function prepareTraceForPersistence(trace: IngestionTracePayload): {
       : (trace.parityStatus ?? "pending");
 
   const driftDetected =
-    Boolean(trace.driftDetected) ||
-    (serverComparison?.driftDetected ?? false) ||
-    anyMutationDrift;
+    Boolean(trace.driftDetected) || (serverComparison?.driftDetected ?? false) || anyMutationDrift;
 
   return {
     safeRoutePattern,
@@ -507,23 +497,15 @@ export class CorrelationRepository {
               trace.capturedAt,
               trace.baseline?.status ?? null,
               trace.baseline?.latencyMs ?? null,
-              prepared.baselineBody !== null
-                ? JSON.stringify(prepared.baselineBody)
-                : null,
+              prepared.baselineBody !== null ? JSON.stringify(prepared.baselineBody) : null,
               prepared.baselineBodyTruncated,
               trace.candidate?.status ?? null,
               trace.candidate?.latencyMs ?? null,
-              prepared.candidateBody !== null
-                ? JSON.stringify(prepared.candidateBody)
-                : null,
+              prepared.candidateBody !== null ? JSON.stringify(prepared.candidateBody) : null,
               prepared.candidateBodyTruncated,
-              prepared.capturedHeaders !== null
-                ? JSON.stringify(prepared.capturedHeaders)
-                : null,
+              prepared.capturedHeaders !== null ? JSON.stringify(prepared.capturedHeaders) : null,
               prepared.parityStatus,
-              prepared.diffSummary !== null
-                ? JSON.stringify(prepared.diffSummary)
-                : null,
+              prepared.diffSummary !== null ? JSON.stringify(prepared.diffSummary) : null,
               prepared.driftDetected,
               prepared.redactionVersion,
               prepared.redactedFieldCount,
@@ -630,9 +612,7 @@ export class CorrelationRepository {
           rejectedTraces += 1;
           errors.push({
             index: i,
-            traceKey: TRACE_KEY_PATTERN.test(trace.traceKey)
-              ? trace.traceKey
-              : undefined,
+            traceKey: TRACE_KEY_PATTERN.test(trace.traceKey) ? trace.traceKey : undefined,
             errorCode: safeErrorCode,
           });
           this.logger.emit({
@@ -762,8 +742,7 @@ export class CorrelationRepository {
     const mismatchCount = parseCount(t?.mismatch_count);
     const errorCount = parseCount(t?.error_count);
     const comparedTotal = matchCount + mismatchCount + errorCount;
-    const parityRate =
-      comparedTotal > 0 ? Number((matchCount / comparedTotal).toFixed(4)) : null;
+    const parityRate = comparedTotal > 0 ? Number((matchCount / comparedTotal).toFixed(4)) : null;
 
     return {
       migrationId: normalizedId,

@@ -59,10 +59,7 @@ describe("volatile path parser, bounds & anti-suppression guard", () => {
       {
         raw: "$[*].id",
         canonical: "$[*].id",
-        segments: [
-          { kind: "array_wildcard" },
-          { kind: "property", name: "id" },
-        ],
+        segments: [{ kind: "array_wildcard" }, { kind: "property", name: "id" }],
       },
       {
         raw: "trace-id_v2",
@@ -176,8 +173,15 @@ describe("volatile path parser, bounds & anti-suppression guard", () => {
       assert.throws(
         () => parseVolatilePath(raw),
         (err) => {
-          assert.ok(err instanceof DiffConfigError, `Expected DiffConfigError for ${JSON.stringify(raw)}`);
-          assert.equal(err.code, "INVALID_VOLATILE_PATH", `Unexpected code ${err.code} for ${JSON.stringify(raw)}`);
+          assert.ok(
+            err instanceof DiffConfigError,
+            `Expected DiffConfigError for ${JSON.stringify(raw)}`,
+          );
+          assert.equal(
+            err.code,
+            "INVALID_VOLATILE_PATH",
+            `Unexpected code ${err.code} for ${JSON.stringify(raw)}`,
+          );
           return true;
         },
         `Expected rejection for malformed pattern: ${JSON.stringify(raw)}`,
@@ -217,7 +221,11 @@ describe("volatile path parser, bounds & anti-suppression guard", () => {
         () => parseVolatilePath(raw),
         (err) => {
           assert.ok(err instanceof DiffConfigError);
-          assert.equal(err.code, "PROTOTYPE_POLLUTION", `Expected PROTOTYPE_POLLUTION for ${raw}, got ${err.code}`);
+          assert.equal(
+            err.code,
+            "PROTOTYPE_POLLUTION",
+            `Expected PROTOTYPE_POLLUTION for ${raw}, got ${err.code}`,
+          );
           return true;
         },
       );
@@ -323,7 +331,11 @@ describe("volatile path parser, bounds & anti-suppression guard", () => {
         () => parseVolatilePath(`$.order.${key}`),
         (err) => {
           assert.ok(err instanceof DiffConfigError);
-          assert.equal(err.code, "SUPPRESSED_PROTECTED_PATH", `Expected SUPPRESSED_PROTECTED_PATH for ${key}`);
+          assert.equal(
+            err.code,
+            "SUPPRESSED_PROTECTED_PATH",
+            `Expected SUPPRESSED_PROTECTED_PATH for ${key}`,
+          );
           return true;
         },
       );

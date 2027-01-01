@@ -202,13 +202,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
         status: mapped.httpStatus,
         errorCode: mapped.errorCode,
       });
-      sendSafeErrorResponse(
-        res,
-        mapped.httpStatus,
-        mapped.errorCode,
-        mapped.message,
-        requestId,
-      );
+      sendSafeErrorResponse(res, mapped.httpStatus, mapped.errorCode, mapped.message, requestId);
       return;
     }
 

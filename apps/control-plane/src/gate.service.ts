@@ -34,11 +34,7 @@ import {
 } from "@driftguard/contracts";
 import { Inject, Injectable } from "@nestjs/common";
 import type pg from "pg";
-import {
-  AuthService,
-  RESERVED_AUTO_GATE_ACTOR,
-  type AuthPrincipal,
-} from "./auth.service.js";
+import { AuthService, RESERVED_AUTO_GATE_ACTOR, type AuthPrincipal } from "./auth.service.js";
 import { DatabaseService } from "./database.service.js";
 import { ControlPlaneHttpError } from "./errors.js";
 import {
@@ -47,15 +43,9 @@ import {
   type GateWindowMetrics,
   type PreviousGateEvaluation,
 } from "./gate-evaluator.js";
-import {
-  rejectNullBytesAndLoneSurrogates,
-  type PaginationParams,
-} from "./http-utils.js";
+import { rejectNullBytesAndLoneSurrogates, type PaginationParams } from "./http-utils.js";
 import { StructuredLogger, safeUtf16Slice } from "./logger.js";
-import {
-  RollbackWebhookClient,
-  type RollbackWebhookStatus,
-} from "./rollback-webhook.js";
+import { RollbackWebhookClient, type RollbackWebhookStatus } from "./rollback-webhook.js";
 
 const C1_CONTROL_CHAR_PATTERN = /[\x80-\x9F]/;
 const GATE_DECISION_SET: ReadonlySet<string> = new Set(GATE_DECISIONS);
@@ -99,11 +89,10 @@ interface RawCutoverPolicyRow extends Omit<CutoverPolicyRow, "created_at"> {
   created_at: Date | string;
 }
 
-interface RawGateEvaluationRow
-  extends Omit<
-    GateEvaluationRow,
-    "window_start" | "window_end" | "evaluated_at"
-  > {
+interface RawGateEvaluationRow extends Omit<
+  GateEvaluationRow,
+  "window_start" | "window_end" | "evaluated_at"
+> {
   window_start: Date | string;
   window_end: Date | string;
   evaluated_at: Date | string;
@@ -240,11 +229,7 @@ function parseStrictIsoTimestamp(raw: unknown, label: string): Date {
 
 function sanitizeOverrideReason(raw: unknown): string {
   if (typeof raw !== "string") {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "reason must be a string.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "reason must be a string.");
   }
   rejectNullBytesAndLoneSurrogates(raw);
   if (hasAnyControlChar(raw)) {
@@ -255,10 +240,7 @@ function sanitizeOverrideReason(raw: unknown): string {
     );
   }
   const trimmed = raw.trim();
-  if (
-    trimmed.length < MIN_OVERRIDE_REASON_LENGTH ||
-    trimmed.length > MAX_OVERRIDE_REASON_LENGTH
-  ) {
+  if (trimmed.length < MIN_OVERRIDE_REASON_LENGTH || trimmed.length > MAX_OVERRIDE_REASON_LENGTH) {
     throw new ControlPlaneHttpError(
       400,
       "INVALID_PAYLOAD",
@@ -266,10 +248,7 @@ function sanitizeOverrideReason(raw: unknown): string {
     );
   }
   const scrubbed = redactStringValue(trimmed).value.trim();
-  if (
-    hasAnyControlChar(scrubbed) ||
-    scrubbed.length < MIN_OVERRIDE_REASON_LENGTH
-  ) {
+  if (hasAnyControlChar(scrubbed) || scrubbed.length < MIN_OVERRIDE_REASON_LENGTH) {
     throw new ControlPlaneHttpError(
       400,
       "INVALID_PAYLOAD",
@@ -279,9 +258,7 @@ function sanitizeOverrideReason(raw: unknown): string {
   return safeUtf16Slice(scrubbed, MAX_OVERRIDE_REASON_LENGTH).trim();
 }
 
-function preValidateExplicitWindowOptions(
-  options?: EvaluateGateOptions,
-): void {
+function preValidateExplicitWindowOptions(options?: EvaluateGateOptions): void {
   const start =
     options?.windowStart !== undefined
       ? parseStrictIsoTimestamp(options.windowStart, "windowStart")
@@ -317,11 +294,7 @@ function validateIntegerField(
   outOfRangeStatus: 400 | 422,
 ): number {
   if (typeof value !== "number" || !Number.isInteger(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${label} must be an integer.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${label} must be an integer.`);
   }
   if (value < min || value > max) {
     throw new ControlPlaneHttpError(
@@ -340,11 +313,7 @@ function validateFiniteNumberField(
   max: number,
 ): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${label} must be a finite number.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${label} must be a finite number.`);
   }
   if (value < min || value > max) {
     throw new ControlPlaneHttpError(
@@ -356,23 +325,9 @@ function validateFiniteNumberField(
   return value;
 }
 
-function validateCreatePolicyInput(
-  input: CreatePolicyInput,
-): ValidatedPolicyValues {
-  const shadowPercent = validateIntegerField(
-    input.shadowPercent,
-    "shadowPercent",
-    0,
-    100,
-    422,
-  );
-  const canaryPercent = validateIntegerField(
-    input.canaryPercent,
-    "canaryPercent",
-    0,
-    100,
-    422,
-  );
+function validateCreatePolicyInput(input: CreatePolicyInput): ValidatedPolicyValues {
+  const shadowPercent = validateIntegerField(input.shadowPercent, "shadowPercent", 0, 100, 422);
+  const canaryPercent = validateIntegerField(input.canaryPercent, "canaryPercent", 0, 100, 422);
   if (shadowPercent + canaryPercent > 100) {
     throw new ControlPlaneHttpError(
       422,
@@ -382,11 +337,7 @@ function validateCreatePolicyInput(
   }
 
   if (typeof input.allowLiveWrites !== "boolean") {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "allowLiveWrites must be a boolean.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "allowLiveWrites must be a boolean.");
   }
   if (input.allowLiveWrites && shadowPercent > 0) {
     throw new ControlPlaneHttpError(
@@ -410,12 +361,7 @@ function validateCreatePolicyInput(
     MAX_WINDOW_SECONDS,
     422,
   );
-  const minParityRateNum = validateFiniteNumberField(
-    input.minParityRate,
-    "minParityRate",
-    0,
-    1,
-  );
+  const minParityRateNum = validateFiniteNumberField(input.minParityRate, "minParityRate", 0, 1);
   const hardParityFloorNum = validateFiniteNumberField(
     input.hardParityFloor,
     "hardParityFloor",
@@ -472,10 +418,7 @@ export async function acquireMigrationGateLock(
   migrationId: string,
 ): Promise<void> {
   const lockKey = `driftguard:gate:${migrationId.toLowerCase()}`;
-  await client.query(
-    `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-    [lockKey],
-  );
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [lockKey]);
 }
 
 @Injectable()
@@ -491,13 +434,10 @@ export class GateService {
     private readonly logger: StructuredLogger,
   ) {}
 
-  private async ensureMigrationExists(
-    migrationId: string,
-  ): Promise<void> {
-    const res = await this.db.query<{ id: string }>(
-      `SELECT id FROM migrations WHERE id = $1`,
-      [migrationId],
-    );
+  private async ensureMigrationExists(migrationId: string): Promise<void> {
+    const res = await this.db.query<{ id: string }>(`SELECT id FROM migrations WHERE id = $1`, [
+      migrationId,
+    ]);
     if (res.rows.length === 0) {
       throw new ControlPlaneHttpError(404, "NOT_FOUND", "Migration not found.");
     }
@@ -754,11 +694,7 @@ export class GateService {
 
       const inserted = insertRes.rows[0];
       if (inserted === undefined) {
-        throw new ControlPlaneHttpError(
-          500,
-          "INTERNAL_ERROR",
-          "Failed to persist cutover policy.",
-        );
+        throw new ControlPlaneHttpError(500, "INTERNAL_ERROR", "Failed to persist cutover policy.");
       }
       return mapPolicyRow(inserted);
     });
@@ -818,11 +754,7 @@ export class GateService {
         windowStartIso,
         windowEndIso,
       );
-      const previous = await this.fetchLatestEvaluation(
-        client,
-        normalizedId,
-        true,
-      );
+      const previous = await this.fetchLatestEvaluation(client, normalizedId, true);
 
       const outcome = evaluateGateWindow(
         metrics,
@@ -953,9 +885,7 @@ export class GateService {
       await acquireMigrationGateLock(client, normalizedId);
       await this.lockMigrationRow(client, normalizedId, true);
       const policy = await this.fetchLatestPolicy(client, normalizedId);
-      const { windowStartIso, windowEndIso } = this.resolveWindowBounds(
-        policy.window_seconds,
-      );
+      const { windowStartIso, windowEndIso } = this.resolveWindowBounds(policy.window_seconds);
 
       const metrics = await this.fetchWindowMetrics(
         client,
@@ -1056,10 +986,7 @@ export class GateService {
     principal: AuthPrincipal,
     requestId?: string,
   ): Promise<GateEvaluationResponse> {
-    if (
-      typeof input.decision !== "string" ||
-      !GATE_DECISION_SET.has(input.decision)
-    ) {
+    if (typeof input.decision !== "string" || !GATE_DECISION_SET.has(input.decision)) {
       throw new ControlPlaneHttpError(
         400,
         "INVALID_PAYLOAD",
@@ -1075,11 +1002,7 @@ export class GateService {
       await acquireMigrationGateLock(client, normalizedId);
       const migration = await this.lockMigrationRow(client, normalizedId, true);
       const policy = await this.fetchLatestPolicy(client, normalizedId);
-      const latest = await this.fetchLatestEvaluation(
-        client,
-        normalizedId,
-        false,
-      );
+      const latest = await this.fetchLatestEvaluation(client, normalizedId, false);
 
       if (
         input.decision === "PASS" &&
@@ -1092,9 +1015,7 @@ export class GateService {
         );
       }
 
-      const { windowStartIso, windowEndIso } = this.resolveWindowBounds(
-        policy.window_seconds,
-      );
+      const { windowStartIso, windowEndIso } = this.resolveWindowBounds(policy.window_seconds);
       const metrics = await this.fetchWindowMetrics(
         client,
         normalizedId,

@@ -15,10 +15,7 @@
 
 import { createHmac, randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import {
-  CONTROL_CHAR_GLOBAL_PATTERN,
-  IDEMPOTENCY_KEY_PATTERN,
-} from "@driftguard/contracts";
+import { CONTROL_CHAR_GLOBAL_PATTERN, IDEMPOTENCY_KEY_PATTERN } from "@driftguard/contracts";
 
 export const MIN_IDEMPOTENCY_MAX_ENTRIES = 1 as const;
 export const MAX_IDEMPOTENCY_MAX_ENTRIES = 1_000_000 as const;
@@ -48,9 +45,7 @@ export type IdempotencyKeyResult =
  *   - Zero trimming is performed; leading/trailing whitespace or control characters fail
  *     closed as `INVALID_IDEMPOTENCY_KEY`.
  */
-export function extractIdempotencyKey(
-  rawHeaders: readonly string[],
-): IdempotencyKeyResult {
+export function extractIdempotencyKey(rawHeaders: readonly string[]): IdempotencyKeyResult {
   if (!Array.isArray(rawHeaders) || rawHeaders.length % 2 !== 0) {
     return { ok: false, reason: "INVALID_IDEMPOTENCY_KEY" };
   }

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { describe, it } from "node:test";
-import {
-  ROW_FINGERPRINT_PATTERN,
-  isSensitiveJsonKey,
-} from "@driftguard/contracts";
+import { ROW_FINGERPRINT_PATTERN, isSensitiveJsonKey } from "@driftguard/contracts";
 import { EmitterConfigError, computeRowFingerprint } from "../dist/index.js";
 
 describe("computeRowFingerprint", () => {
@@ -98,7 +95,8 @@ describe("computeRowFingerprint", () => {
         enumerable: false,
       });
       assert.throws(
-        () => computeRowFingerprint({ id: 1, meta: nestedNonEnum }, { includeColumns: ["id", "meta"] }),
+        () =>
+          computeRowFingerprint({ id: 1, meta: nestedNonEnum }, { includeColumns: ["id", "meta"] }),
         EmitterConfigError,
       );
     }
@@ -157,12 +155,21 @@ describe("computeRowFingerprint", () => {
     assert.match(negZero.rowFingerprint, ROW_FINGERPRINT_PATTERN);
 
     const fpNull = computeRowFingerprint({ v: null }, { includeColumns: ["v"] }).rowFingerprint;
-    const fpNullStr = computeRowFingerprint({ v: "null" }, { includeColumns: ["v"] }).rowFingerprint;
+    const fpNullStr = computeRowFingerprint(
+      { v: "null" },
+      { includeColumns: ["v"] },
+    ).rowFingerprint;
     const fpOneNum = computeRowFingerprint({ v: 1 }, { includeColumns: ["v"] }).rowFingerprint;
     const fpOneStr = computeRowFingerprint({ v: "1" }, { includeColumns: ["v"] }).rowFingerprint;
     const fpTrueBool = computeRowFingerprint({ v: true }, { includeColumns: ["v"] }).rowFingerprint;
-    const fpTrueStr = computeRowFingerprint({ v: "true" }, { includeColumns: ["v"] }).rowFingerprint;
-    const fpFalseBool = computeRowFingerprint({ v: false }, { includeColumns: ["v"] }).rowFingerprint;
+    const fpTrueStr = computeRowFingerprint(
+      { v: "true" },
+      { includeColumns: ["v"] },
+    ).rowFingerprint;
+    const fpFalseBool = computeRowFingerprint(
+      { v: false },
+      { includeColumns: ["v"] },
+    ).rowFingerprint;
     const fpZeroNum = computeRowFingerprint({ v: 0 }, { includeColumns: ["v"] }).rowFingerprint;
 
     assert.notEqual(fpNull, fpNullStr);
@@ -185,9 +192,7 @@ describe("computeRowFingerprint", () => {
     assert.equal(a.columnCount, 2);
     assert.equal(a.algorithm, "sha256");
 
-    const expected = createHash("sha256")
-      .update('{"id":7,"status":"open"}', "utf8")
-      .digest("hex");
+    const expected = createHash("sha256").update('{"id":7,"status":"open"}', "utf8").digest("hex");
     assert.equal(a.rowFingerprint, `sha256:${expected}`);
     assert.equal(a.canonicalByteLength, Buffer.byteLength('{"id":7,"status":"open"}', "utf8"));
   });
@@ -199,10 +204,7 @@ describe("computeRowFingerprint", () => {
 
     assert.throws(
       () =>
-        computeRowFingerprint(
-          { id: 1 },
-          { includeColumns: ["id"], hmacSecret: "too-short-15chr" },
-        ),
+        computeRowFingerprint({ id: 1 }, { includeColumns: ["id"], hmacSecret: "too-short-15chr" }),
       (err) => {
         assert.ok(err instanceof EmitterConfigError);
         assert.equal(err.message.includes("too-short-15chr"), false);
@@ -214,11 +216,16 @@ describe("computeRowFingerprint", () => {
       EmitterConfigError,
     );
     assert.throws(
-      () => computeRowFingerprint({ id: 1 }, { includeColumns: ["id"], hmacSecret: " ".repeat(24) }),
+      () =>
+        computeRowFingerprint({ id: 1 }, { includeColumns: ["id"], hmacSecret: " ".repeat(24) }),
       EmitterConfigError,
     );
     assert.throws(
-      () => computeRowFingerprint({ id: 1 }, { includeColumns: ["id"], hmacSecret: "   short   " + " ".repeat(10) }),
+      () =>
+        computeRowFingerprint(
+          { id: 1 },
+          { includeColumns: ["id"], hmacSecret: "   short   " + " ".repeat(10) },
+        ),
       EmitterConfigError,
     );
 

@@ -32,11 +32,7 @@ export const STATIC_HOP_BY_HOP_HEADERS: ReadonlySet<string> = new Set([
   "proxy-connection",
 ]);
 
-const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set([
-  "GET",
-  "HEAD",
-  "OPTIONS",
-]);
+const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const HTTP_TOKEN_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const DIGITS_ONLY_PATTERN = /^[0-9]+$/;
@@ -66,9 +62,7 @@ export function collectConnectionTokens(
   if (connectionValues === undefined) {
     return tokens;
   }
-  const values = Array.isArray(connectionValues)
-    ? connectionValues
-    : [connectionValues];
+  const values = Array.isArray(connectionValues) ? connectionValues : [connectionValues];
   for (const raw of values) {
     const parts = raw.split(",");
     for (const part of parts) {
@@ -88,10 +82,7 @@ export function isHopByHopHeader(
   lowercaseName: string,
   dynamicConnectionTokens: ReadonlySet<string>,
 ): boolean {
-  return (
-    STATIC_HOP_BY_HOP_HEADERS.has(lowercaseName) ||
-    dynamicConnectionTokens.has(lowercaseName)
-  );
+  return STATIC_HOP_BY_HOP_HEADERS.has(lowercaseName) || dynamicConnectionTokens.has(lowercaseName);
 }
 
 /**
@@ -159,15 +150,11 @@ function isIpv4InPrefix127(host: string): boolean {
  */
 export function extractIpv4FromMappedIpv6(rawHost: string): string | null {
   const host = rawHost.trim().toLowerCase();
-  const dottedMatch = /^(?:::ffff:|0:0:0:0:0:ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(
-    host,
-  );
+  const dottedMatch = /^(?:::ffff:|0:0:0:0:0:ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
   if (dottedMatch?.[1] && isValidIpv4(dottedMatch[1])) {
     return dottedMatch[1];
   }
-  const hexMatch = /^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(
-    host,
-  );
+  const hexMatch = /^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
   if (hexMatch?.[1] && hexMatch[2]) {
     const hi = Number.parseInt(hexMatch[1], 16);
     const lo = Number.parseInt(hexMatch[2], 16);
@@ -260,22 +247,16 @@ export function normalizePathForTrace(rawUrl: string | undefined): string {
   return sanitizeRoutePattern(stripQueryAndFragment(rawUrl));
 }
 
-export function isCompressedEncoding(
-  contentEncoding: string | string[] | undefined,
-): boolean {
+export function isCompressedEncoding(contentEncoding: string | string[] | undefined): boolean {
   if (contentEncoding === undefined) {
     return false;
   }
-  const raw = Array.isArray(contentEncoding)
-    ? contentEncoding.join(",")
-    : contentEncoding;
+  const raw = Array.isArray(contentEncoding) ? contentEncoding.join(",") : contentEncoding;
   const trimmed = raw.trim().toLowerCase();
   return trimmed.length > 0 && trimmed !== "identity";
 }
 
-export function isJsonContentType(
-  contentType: string | string[] | undefined,
-): boolean {
+export function isJsonContentType(contentType: string | string[] | undefined): boolean {
   if (typeof contentType !== "string") {
     return false;
   }
@@ -396,8 +377,7 @@ export function validateInboundRequest(
       }
       contentLength = parsedLen;
     } else if (lower === "content-encoding") {
-      contentEncoding =
-        contentEncoding === undefined ? rawValue : `${contentEncoding},${rawValue}`;
+      contentEncoding = contentEncoding === undefined ? rawValue : `${contentEncoding},${rawValue}`;
     } else if (lower === "content-type") {
       contentType = rawValue;
     }
@@ -410,9 +390,10 @@ export function validateInboundRequest(
   }
 
   const dynamicHopByHop = collectConnectionTokens(connectionValues);
-  const outboundHeaders: Record<string, string | string[]> = Object.create(
-    null,
-  ) as Record<string, string | string[]>;
+  const outboundHeaders: Record<string, string | string[]> = Object.create(null) as Record<
+    string,
+    string | string[]
+  >;
 
   for (const [lower, value] of headerEntries) {
     if (PROTOTYPE_POLLUTION_KEYS.has(lower)) {

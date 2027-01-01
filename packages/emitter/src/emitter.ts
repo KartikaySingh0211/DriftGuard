@@ -21,9 +21,7 @@ import { validateMutationBase } from "./validation.js";
 const DEFAULT_MAX_ITEMS = 1_000;
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 
-function projectAndValidateMutation(
-  raw: unknown,
-): CorrelatedMutationEvent | null {
+function projectAndValidateMutation(raw: unknown): CorrelatedMutationEvent | null {
   const validated = validateMutationBase(raw);
   if (validated === null) {
     return null;
@@ -32,12 +30,7 @@ function projectAndValidateMutation(
   const lagMs = record["lagMs"];
   const driftAgainstBaseline = record["driftAgainstBaseline"];
 
-  if (
-    typeof lagMs !== "number" ||
-    !Number.isInteger(lagMs) ||
-    lagMs < 0 ||
-    lagMs > MAX_INT4
-  ) {
+  if (typeof lagMs !== "number" || !Number.isInteger(lagMs) || lagMs < 0 || lagMs > MAX_INT4) {
     return null;
   }
   if (typeof driftAgainstBaseline !== "boolean") {
@@ -62,8 +55,7 @@ export class BoundedMutationEmitter {
   private readonly maxItems: number;
   private readonly maxBytes: number;
   private readonly onMutation:
-    | ((event: CorrelatedMutationEvent) => void | Promise<void>)
-    | undefined;
+    ((event: CorrelatedMutationEvent) => void | Promise<void>) | undefined;
 
   private inFlightAsync = 0;
   private currentBytes = 0;
@@ -79,31 +71,18 @@ export class BoundedMutationEmitter {
     const maxItems = config?.maxItems ?? DEFAULT_MAX_ITEMS;
     const maxBytes = config?.maxBytes ?? DEFAULT_MAX_BYTES;
 
-    if (
-      !Number.isInteger(maxItems) ||
-      maxItems < 1 ||
-      maxItems > 1_000_000
-    ) {
+    if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > 1_000_000) {
       throw new EmitterConfigError(
         "MutationEmitter maxItems must be an integer between 1 and 1000000",
       );
     }
-    if (
-      !Number.isInteger(maxBytes) ||
-      maxBytes < 256 ||
-      maxBytes > 256 * 1024 * 1024
-    ) {
+    if (!Number.isInteger(maxBytes) || maxBytes < 256 || maxBytes > 256 * 1024 * 1024) {
       throw new EmitterConfigError(
         "MutationEmitter maxBytes must be an integer between 256 and 268435456",
       );
     }
-    if (
-      config?.onMutation !== undefined &&
-      typeof config.onMutation !== "function"
-    ) {
-      throw new EmitterConfigError(
-        "MutationEmitter onMutation must be a function",
-      );
+    if (config?.onMutation !== undefined && typeof config.onMutation !== "function") {
+      throw new EmitterConfigError("MutationEmitter onMutation must be a function");
     }
 
     this.maxItems = maxItems;
@@ -135,10 +114,7 @@ export class BoundedMutationEmitter {
       return false;
     }
 
-    if (
-      this.inFlightAsync >= this.maxItems ||
-      this.currentBytes + serializedSize > this.maxBytes
-    ) {
+    if (this.inFlightAsync >= this.maxItems || this.currentBytes + serializedSize > this.maxBytes) {
       this.dropped += 1;
       return false;
     }

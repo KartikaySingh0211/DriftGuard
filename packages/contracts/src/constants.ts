@@ -62,24 +62,11 @@ export const MIGRATION_STATUSES = [
   "completed",
 ] as const;
 
-export const HTTP_METHODS = [
-  "GET",
-  "HEAD",
-  "OPTIONS",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-] as const;
+export const HTTP_METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const TRAFFIC_MODES = ["shadow", "canary"] as const;
 
-export const SIDE_EFFECT_MODES = [
-  "isolated",
-  "dry_run",
-  "mocked",
-  "live_canary",
-] as const;
+export const SIDE_EFFECT_MODES = ["isolated", "dry_run", "mocked", "live_canary"] as const;
 
 export const PARITY_STATUSES = [
   "pending",
@@ -97,8 +84,7 @@ export const DB_OPERATIONS = ["INSERT", "UPDATE", "DELETE"] as const;
 export const GATE_DECISIONS = ["PASS", "HOLD", "ROLLBACK"] as const;
 
 // Validation regexes (1:1 with SQL CHECK constraints; all strictly linear-time)
-export const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const BATCH_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const TRACE_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;

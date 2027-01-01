@@ -86,11 +86,7 @@ export async function performUpstreamRequest(
   options: UpstreamRequestOptions,
 ): Promise<UpstreamResult> {
   const requestId = sanitizeRequestId(options.requestId, randomUUID());
-  const urlResult = buildUpstreamUrl(
-    options.origin,
-    options.encodedPath,
-    options.query,
-  );
+  const urlResult = buildUpstreamUrl(options.origin, options.encodedPath, options.query);
   if (!urlResult.ok) {
     return safeError(400, urlResult.errorCode, urlResult.message, requestId);
   }
@@ -104,12 +100,7 @@ export async function performUpstreamRequest(
     try {
       bodyBuffer = Buffer.from(JSON.stringify(options.body ?? {}), "utf8");
     } catch {
-      return safeError(
-        400,
-        "INVALID_PAYLOAD",
-        "Request body could not be serialized.",
-        requestId,
-      );
+      return safeError(400, "INVALID_PAYLOAD", "Request body could not be serialized.", requestId);
     }
   }
 
@@ -150,14 +141,7 @@ export async function performUpstreamRequest(
       if (req !== undefined && !req.destroyed) {
         req.destroy();
       }
-      finish(
-        safeError(
-          504,
-          "UPSTREAM_TIMEOUT",
-          "Control-plane request timed out.",
-          requestId,
-        ),
-      );
+      finish(safeError(504, "UPSTREAM_TIMEOUT", "Control-plane request timed out.", requestId));
     }, options.timeoutMs);
     timer.unref();
 
@@ -191,17 +175,14 @@ export async function performUpstreamRequest(
           }
 
           const retryAfter =
-            statusCode === 429
-              ? sanitizeRetryAfterHeader(res.headers["retry-after"])
-              : null;
+            statusCode === 429 ? sanitizeRetryAfterHeader(res.headers["retry-after"]) : null;
 
           const chunks: Buffer[] = [];
           let totalBytes = 0;
           let truncated = false;
 
           res.on("data", (chunk: Buffer | string) => {
-            const buf =
-              typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+            const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
             totalBytes += buf.byteLength;
             if (totalBytes > maxBytes) {
               truncated = true;
@@ -335,27 +316,13 @@ export async function performUpstreamRequest(
               return;
             }
 
-            finish(
-              safeError(
-                502,
-                "UPSTREAM_ERROR",
-                "Control-plane request failed.",
-                requestId,
-              ),
-            );
+            finish(safeError(502, "UPSTREAM_ERROR", "Control-plane request failed.", requestId));
           };
 
           res.once("end", onComplete);
           res.once("close", onComplete);
           res.once("error", () => {
-            finish(
-              safeError(
-                502,
-                "UPSTREAM_ERROR",
-                "Control-plane connection failed.",
-                requestId,
-              ),
-            );
+            finish(safeError(502, "UPSTREAM_ERROR", "Control-plane connection failed.", requestId));
           });
         },
       );
@@ -381,12 +348,7 @@ export async function performUpstreamRequest(
         req.destroy();
       }
       finish(
-        safeError(
-          502,
-          "UPSTREAM_ERROR",
-          "Control-plane request failed to initialize.",
-          requestId,
-        ),
+        safeError(502, "UPSTREAM_ERROR", "Control-plane request failed to initialize.", requestId),
       );
     }
   });

@@ -16,10 +16,7 @@ export const dynamic = "force-dynamic";
 
 const PAGINATION_KEYS: ReadonlySet<string> = new Set(["limit", "offset"]);
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const requestId = getRequestId(req);
   const { id } = await context.params;
   const migrationId = validateUuidParam(id, "migrationId");
@@ -31,17 +28,9 @@ export async function GET(
       requestId,
     );
   }
-  const query = parseAllowlistedSearchParams(
-    req.nextUrl.searchParams,
-    PAGINATION_KEYS,
-  );
+  const query = parseAllowlistedSearchParams(req.nextUrl.searchParams, PAGINATION_KEYS);
   if (!query.ok) {
-    return jsonErrorResponse(
-      query.httpStatus,
-      query.errorCode,
-      query.message,
-      requestId,
-    );
+    return jsonErrorResponse(query.httpStatus, query.errorCode, query.message, requestId);
   }
   const pagination = parsePaginationParams(query.value);
   if (!pagination.ok) {

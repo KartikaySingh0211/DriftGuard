@@ -7,12 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-01
+
+**DriftGuard `v1.0.0`** — Release-ready, documented, linted, CI-verified control plane and verification layer across all 6 workspaces (`@driftguard/contracts`, `@driftguard/emitter`, `@driftguard/diff`, `@driftguard/proxy`, `@driftguard/control-plane`, `@driftguard/console`).
+
 ### Added
+- **MIT License ([`LICENSE`](./LICENSE)):** Added repository-root MIT License matching `README.md` (`Copyright (c) 2026-2027 Kartikay Singh`).
+- **Repo-Wide ESLint & Prettier Tooling:** Added flat-config [`eslint.config.mjs`](./eslint.config.mjs), [`.prettierrc.json`](./.prettierrc.json), and [`.prettierignore`](./.prettierignore), wired `lint`, `format`, and `format:check` in root [`package.json`](./package.json) (version bumped to `1.0.0`), enforced both checks in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), and formatted all 86 JS/TS/CSS/MJS files cleanly.
+- **ADR-0011:** Recorded MIT license, minimal ESLint/Prettier tooling, surgical lint fixes, and `actions/setup-node@v5` upgrade in [`docs/adr/0011-license-linting-formatting-and-ci-v5.md`](./docs/adr/0011-license-linting-formatting-and-ci-v5.md).
 - **GitHub Actions CI Workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)):**
   - Two parallel least-privilege jobs on `ubuntu-latest` with Node 24 (`permissions: contents: read`, `persist-credentials: false`, zero repository secrets, `concurrency` cancellation, `timeout-minutes: 15`):
     - `verify`: `npm ci`, `npm audit --omit=dev --audit-level=high`, `npm run build` (all 6 workspaces incl. `next build`), `npm run typecheck`, `npm test`, and syntax validation of `scripts/demo-e2e.mjs` and `examples/orders-python/server.py`.
     - `integration-postgres16`: builds `@driftguard/control-plane` dependencies, pre-pulls `postgres:16-alpine`, runs `npm run test:integration --workspace=@driftguard/control-plane`, and cleans up `dg-cp-pg` / `dg-gate-pg` with `if: always()`.
   - Recorded decision in [`docs/adr/0010-github-actions-ci-workflow.md`](./docs/adr/0010-github-actions-ci-workflow.md).
+
+### Changed
+- Upgraded `actions/setup-node` from `@v4` to `@v5` in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) to eliminate the Node 20 deprecation annotation on Node 24 runners.
+- Applied minimal surgical lint fixes (`gate-evaluator.ts`, `packages/proxy/scripts/fault-injection.mjs`, `scripts/demo-e2e.mjs`) with zero runtime behavior changes.
+- Updated [`README.md`](./README.md) with MIT License badge/status, `v1.0.0` release badge, `lint`/`format:check` documentation, and `ADR-0011`.
 
 ## [0.4.0] - 2027-01-01
 
@@ -143,4 +155,4 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 - **`v0.2.0`** *(released 2027-01-01)* — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
 - **`v0.3.0`** *(released 2027-01-01)* — Phase 3 complete: Control Plane & Gate Engine.
 - **`v0.4.0`** *(released 2027-01-01)* — Phase 4 complete: Cutover Console & Demo Benchmark.
-- **`v1.0.0`** — Release-ready, documented, benchmarked DriftGuard.
+- **`v1.0.0`** *(released 2027-01-01)* — Release-ready, documented, linted, CI-verified DriftGuard.

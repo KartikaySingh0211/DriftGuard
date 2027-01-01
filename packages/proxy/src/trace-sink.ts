@@ -52,9 +52,7 @@ interface QueuedTrace {
 
 const INGEST_ENVELOPE_RESERVE_BYTES = 512;
 
-function toIngestionSidePayload(
-  side: TraceSinkSide | undefined,
-): IngestionSidePayload | undefined {
+function toIngestionSidePayload(side: TraceSinkSide | undefined): IngestionSidePayload | undefined {
   if (
     side === undefined ||
     !Number.isInteger(side.status) ||
@@ -286,8 +284,7 @@ export class BoundedTraceSink implements CorrelationSink {
         break;
       }
       // Compute projected UTF-8 byte size including comma separator
-      const projectedBytes =
-        batchBytes + (batch.length > 0 ? 1 : 0) + peek.byteSize;
+      const projectedBytes = batchBytes + (batch.length > 0 ? 1 : 0) + peek.byteSize;
       if (batch.length > 0 && projectedBytes > maxBatchPayloadBytes) {
         break;
       }

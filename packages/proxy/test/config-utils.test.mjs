@@ -526,11 +526,9 @@ describe("validateRuntimePolicyPatch", () => {
       "sideEffectMode",
       "unknownField",
     ]) {
-      const res = validateRuntimePolicyPatch(
-        { [immutableField]: true },
-        current,
-        { sideEffectMode: "isolated" },
-      );
+      const res = validateRuntimePolicyPatch({ [immutableField]: true }, current, {
+        sideEffectMode: "isolated",
+      });
       assert.equal(res.ok, false, `Expected rejection for ${immutableField}`);
       assert.equal(res.status, 400);
       assert.equal(res.errorCode, "INVALID_PAYLOAD");
@@ -562,19 +560,15 @@ describe("validateRuntimePolicyPatch", () => {
     assert.equal(badTimeout.ok, false);
     assert.equal(badTimeout.status, 400);
 
-    const badWait = validateRuntimePolicyPatch(
-      { maxQueueWaitMs: MAX_QUEUE_WAIT_MS + 1 },
-      current,
-      { sideEffectMode: "isolated" },
-    );
+    const badWait = validateRuntimePolicyPatch({ maxQueueWaitMs: MAX_QUEUE_WAIT_MS + 1 }, current, {
+      sideEffectMode: "isolated",
+    });
     assert.equal(badWait.ok, false);
     assert.equal(badWait.status, 400);
 
-    const badDrop = validateRuntimePolicyPatch(
-      { dropPolicy: "drop_random" },
-      current,
-      { sideEffectMode: "isolated" },
-    );
+    const badDrop = validateRuntimePolicyPatch({ dropPolicy: "drop_random" }, current, {
+      sideEffectMode: "isolated",
+    });
     assert.equal(badDrop.ok, false);
     assert.equal(badDrop.status, 400);
   });
@@ -688,14 +682,22 @@ describe("http-utils helpers", () => {
     assert.equal(isJsonContentType("text/plain"), false);
 
     assert.equal(stripQueryAndFragment("/v1/a?x=1#y"), "/v1/a");
-    assert.equal(normalizePathForTrace("/v1/users/alice@example.com?token=secret#frag"), "/v1/users/[REDACTED:EMAIL]");
+    assert.equal(
+      normalizePathForTrace("/v1/users/alice@example.com?token=secret#frag"),
+      "/v1/users/[REDACTED:EMAIL]",
+    );
 
     const sanitizedResp = sanitizeOutboundResponseHeaders([
-      "Connection", "X-Resp-Hop",
-      "X-Resp-Hop", "strip-me",
-      "Transfer-Encoding", "chunked",
-      "X-Bad", "ok\r\nevil",
-      "X-Keep", "yes",
+      "Connection",
+      "X-Resp-Hop",
+      "X-Resp-Hop",
+      "strip-me",
+      "Transfer-Encoding",
+      "chunked",
+      "X-Bad",
+      "ok\r\nevil",
+      "X-Keep",
+      "yes",
     ]);
     assert.equal(sanitizedResp["x-resp-hop"], undefined);
     assert.equal(sanitizedResp["transfer-encoding"], undefined);
@@ -722,7 +724,12 @@ describe("http-utils helpers", () => {
     assert.equal(duplicateHost.reason, "DUPLICATE_HOST");
 
     const conflictingCl = validateInboundRequest(
-      { httpVersion: "1.1", method: "POST", url: "/ok", rawHeaders: ["Content-Length", "5", "Content-Length", "6"] },
+      {
+        httpVersion: "1.1",
+        method: "POST",
+        url: "/ok",
+        rawHeaders: ["Content-Length", "5", "Content-Length", "6"],
+      },
       upstream,
       false,
       "dg-00000000-0000-4000-8000-000000000001",
@@ -731,7 +738,12 @@ describe("http-utils helpers", () => {
     assert.equal(conflictingCl.reason, "CONFLICTING_CONTENT_LENGTH");
 
     const teAndCl = validateInboundRequest(
-      { httpVersion: "1.1", method: "POST", url: "/ok", rawHeaders: ["Transfer-Encoding", "chunked", "Content-Length", "5"] },
+      {
+        httpVersion: "1.1",
+        method: "POST",
+        url: "/ok",
+        rawHeaders: ["Transfer-Encoding", "chunked", "Content-Length", "5"],
+      },
       upstream,
       false,
       "dg-00000000-0000-4000-8000-000000000001",
@@ -753,13 +765,20 @@ describe("http-utils helpers", () => {
 
     // Prototype-collision header names must never collide with Object.prototype
     const protoReqHeaders = [
-      "Host", "127.0.0.1",
-      "toString", "evil-1",
-      "constructor", "evil-2",
-      "valueOf", "evil-3",
-      "hasOwnProperty", "evil-4",
-      "__proto__", "evil-5",
-      "X-Safe", "ok",
+      "Host",
+      "127.0.0.1",
+      "toString",
+      "evil-1",
+      "constructor",
+      "evil-2",
+      "valueOf",
+      "evil-3",
+      "hasOwnProperty",
+      "evil-4",
+      "__proto__",
+      "evil-5",
+      "X-Safe",
+      "ok",
     ];
     const protoReq = validateInboundRequest(
       { httpVersion: "1.1", method: "GET", url: "/ok", rawHeaders: protoReqHeaders },
@@ -772,22 +791,28 @@ describe("http-utils helpers", () => {
     assert.equal(protoReq.value.headers["x-safe"], "ok");
     assert.equal(protoReq.value.headers["constructor"], undefined);
     assert.equal(protoReq.value.headers["__proto__"], undefined);
-    assert.equal(({}).toString, Object.prototype.toString);
+    assert.equal({}.toString, Object.prototype.toString);
     assert.equal(typeof protoReq.value.headers["tostring"], "string"); // null-proto safe string, never function!
 
     const protoResp = sanitizeOutboundResponseHeaders([
-      "toString", "resp-1",
-      "constructor", "resp-2",
-      "valueOf", "resp-3",
-      "hasOwnProperty", "resp-4",
-      "__proto__", "resp-5",
-      "X-Resp-Safe", "ok",
+      "toString",
+      "resp-1",
+      "constructor",
+      "resp-2",
+      "valueOf",
+      "resp-3",
+      "hasOwnProperty",
+      "resp-4",
+      "__proto__",
+      "resp-5",
+      "X-Resp-Safe",
+      "ok",
     ]);
     assert.equal(Object.getPrototypeOf(protoResp), null);
     assert.equal(protoResp["x-resp-safe"], "ok");
     assert.equal(protoResp["constructor"], undefined);
     assert.equal(protoResp["__proto__"], undefined);
     assert.equal(typeof protoResp["tostring"], "string");
-    assert.equal(({}).valueOf, Object.prototype.valueOf);
+    assert.equal({}.valueOf, Object.prototype.valueOf);
   });
 });

@@ -54,8 +54,7 @@ export const CONSOLE_ACTION_HEADER = "x-console-action" as const;
 export const CONSOLE_ACTION_VALUE = "1" as const;
 
 // Strictly linear-time patterns
-export const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const TRACE_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const ISO_TIMESTAMP_PATTERN =
@@ -107,16 +106,9 @@ const CREATE_POLICY_REQUIRED_KEYS: readonly string[] = [
   "maxDbDriftEvents",
 ];
 
-const EVALUATE_GATE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "windowStart",
-  "windowEnd",
-]);
+const EVALUATE_GATE_ALLOWED_KEYS: ReadonlySet<string> = new Set(["windowStart", "windowEnd"]);
 const ROLLBACK_ALLOWED_KEYS: ReadonlySet<string> = new Set(["reason", "label"]);
-const OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "decision",
-  "reason",
-  "label",
-]);
+const OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set(["decision", "reason", "label"]);
 
 export type ValidationResult<T> =
   | { readonly ok: true; readonly value: T }
@@ -158,10 +150,7 @@ export function hasNullOrLoneSurrogate(value: string): boolean {
   return false;
 }
 
-export function sanitizeRequestId(
-  raw: string | null | undefined,
-  fallbackId: string,
-): string {
+export function sanitizeRequestId(raw: string | null | undefined, fallbackId: string): string {
   if (typeof raw !== "string" || !REQUEST_ID_PATTERN.test(raw)) {
     return fallbackId;
   }
@@ -176,9 +165,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null;
 }
 
-export function inspectParsedJsonSafety(
-  root: unknown,
-): ValidationResult<unknown> {
+export function inspectParsedJsonSafety(root: unknown): ValidationResult<unknown> {
   const seen = new WeakSet<object>();
   const stack: unknown[] = [root];
   let visited = 0;
@@ -252,24 +239,13 @@ function assertStrictPlainObject(
   }
   for (const key of Object.keys(value)) {
     if (!allowedKeys.has(key)) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "Request body contains an unsupported property.",
-      );
+      return fail(400, "INVALID_PAYLOAD", "Request body contains an unsupported property.");
     }
   }
   for (let i = 0; i < requiredKeys.length; i += 1) {
     const required = requiredKeys[i];
-    if (
-      required !== undefined &&
-      !Object.prototype.hasOwnProperty.call(value, required)
-    ) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `Missing required property '${required}'.`,
-      );
+    if (required !== undefined && !Object.prototype.hasOwnProperty.call(value, required)) {
+      return fail(400, "INVALID_PAYLOAD", `Missing required property '${required}'.`);
     }
   }
   return { ok: true, value };
@@ -454,7 +430,14 @@ function isStrictLoopbackHost(
 function validateOriginShape(
   raw: string,
   label: string,
-): { readonly ok: true; readonly parsed: URL; readonly origin: string; readonly isLoopback: boolean } | { readonly ok: false; readonly message: string } {
+):
+  | {
+      readonly ok: true;
+      readonly parsed: URL;
+      readonly origin: string;
+      readonly isLoopback: boolean;
+    }
+  | { readonly ok: false; readonly message: string } {
   if (raw.length === 0 || raw !== raw.trim() || hasAnyControlChar(raw)) {
     return {
       ok: false,
@@ -479,18 +462,12 @@ function validateOriginShape(
   }
   const restAfterScheme = raw.slice(schemeEnd + 3);
   const authorityEnd = restAfterScheme.search(/[/?#]/);
-  const authority =
-    authorityEnd === -1 ? restAfterScheme : restAfterScheme.slice(0, authorityEnd);
+  const authority = authorityEnd === -1 ? restAfterScheme : restAfterScheme.slice(0, authorityEnd);
   if (parsed.username !== "" || parsed.password !== "" || authority.includes("@")) {
     return { ok: false, message: `${label} must not contain userinfo credentials.` };
   }
 
-  if (
-    raw.includes("?") ||
-    raw.includes("#") ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
+  if (raw.includes("?") || raw.includes("#") || parsed.search !== "" || parsed.hash !== "") {
     return { ok: false, message: `${label} must not contain query parameters or fragments.` };
   }
 
@@ -568,7 +545,9 @@ function validateOriginShape(
 
 export function validateControlPlaneOrigin(
   raw: string | undefined,
-): { readonly ok: true; readonly origin: string } | { readonly ok: false; readonly message: string } {
+):
+  | { readonly ok: true; readonly origin: string }
+  | { readonly ok: false; readonly message: string } {
   if (raw === undefined || raw.length === 0) {
     return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL is required." };
   }
@@ -586,33 +565,57 @@ export function validateControlPlaneOrigin(
   const ipv6 = isBracketedIpv6 ? parseIpv6(bareHost) : null;
 
   if (isBlockedMetadataHostname(hostNoDot)) {
-    return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target cloud metadata hosts." };
+    return {
+      ok: false,
+      message: "DRIFTGUARD_CONTROL_PLANE_URL must not target cloud metadata hosts.",
+    };
   }
 
   if (ipv4 !== null) {
     if (isUnspecifiedIpv4(ipv4)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target unspecified IPv4 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target unspecified IPv4 addresses.",
+      };
     }
     if (isBlockedMetadataIpv4(ipv4)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target metadata IPv4 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target metadata IPv4 addresses.",
+      };
     }
     if (isLinkLocalIpv4(ipv4)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target link-local IPv4 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target link-local IPv4 addresses.",
+      };
     }
   }
 
   if (ipv6 !== null) {
     if (isIpv4MappedIpv6(ipv6)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not use IPv4-mapped IPv6 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not use IPv4-mapped IPv6 addresses.",
+      };
     }
     if (isUnspecifiedIpv6(ipv6)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target unspecified IPv6 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target unspecified IPv6 addresses.",
+      };
     }
     if (isBlockedMetadataIpv6(ipv6)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target metadata IPv6 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target metadata IPv6 addresses.",
+      };
     }
     if (isLinkLocalIpv6(ipv6)) {
-      return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_URL must not target link-local IPv6 addresses." };
+      return {
+        ok: false,
+        message: "DRIFTGUARD_CONTROL_PLANE_URL must not target link-local IPv6 addresses.",
+      };
     }
   }
 
@@ -628,7 +631,8 @@ export function validateControlPlaneOrigin(
 
 export function validateControlPlaneToken(
   raw: string | undefined,
-): { readonly ok: true; readonly token: string } | { readonly ok: false; readonly message: string } {
+):
+  { readonly ok: true; readonly token: string } | { readonly ok: false; readonly message: string } {
   if (raw === undefined || raw.length === 0) {
     return { ok: false, message: "DRIFTGUARD_CONTROL_PLANE_TOKEN is required." };
   }
@@ -648,7 +652,9 @@ export function validateControlPlaneToken(
 
 export function validateUpstreamTimeoutMs(
   raw: string | undefined,
-): { readonly ok: true; readonly timeoutMs: number } | { readonly ok: false; readonly message: string } {
+):
+  | { readonly ok: true; readonly timeoutMs: number }
+  | { readonly ok: false; readonly message: string } {
   if (raw === undefined || raw.length === 0) {
     return { ok: true, timeoutMs: DEFAULT_UPSTREAM_TIMEOUT_MS };
   }
@@ -674,7 +680,9 @@ export function validateUpstreamTimeoutMs(
 
 export function validateConsoleOrigins(
   raw: string | undefined,
-): { readonly ok: true; readonly origins: ReadonlySet<string> } | { readonly ok: false; readonly message: string } {
+):
+  | { readonly ok: true; readonly origins: ReadonlySet<string> }
+  | { readonly ok: false; readonly message: string } {
   if (raw === undefined || raw.length === 0) {
     return { ok: true, origins: new Set(DEFAULT_CONSOLE_ORIGINS) };
   }
@@ -701,7 +709,10 @@ export function validateConsoleOrigins(
     origins.add(shape.origin);
   }
   if (origins.size === 0) {
-    return { ok: false, message: "DRIFTGUARD_CONSOLE_ORIGIN must specify at least one valid origin." };
+    return {
+      ok: false,
+      message: "DRIFTGUARD_CONSOLE_ORIGIN must specify at least one valid origin.",
+    };
   }
   return { ok: true, origins };
 }
@@ -719,9 +730,7 @@ export interface CsrfHeadersInput {
   readonly allowedOrigins: ReadonlySet<string>;
 }
 
-export function verifyMutatingRequestCsrf(
-  input: CsrfHeadersInput,
-): ValidationResult<true> {
+export function verifyMutatingRequestCsrf(input: CsrfHeadersInput): ValidationResult<true> {
   if (
     input.secFetchSite !== null &&
     input.secFetchSite !== "same-origin" &&
@@ -763,29 +772,17 @@ export function verifyMutatingRequestCsrf(
   if (input.contentEncoding !== null) {
     const trimmedEnc = input.contentEncoding.trim().toLowerCase();
     if (trimmedEnc !== "identity") {
-      return fail(
-        415,
-        "UNSUPPORTED_MEDIA_TYPE",
-        "Unsupported Content-Encoding header.",
-      );
+      return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported Content-Encoding header.");
     }
   }
 
   // Content-Type check: single application/json (optional parameters allowed)
   if (input.contentType === null || input.contentType.includes(",")) {
-    return fail(
-      415,
-      "UNSUPPORTED_MEDIA_TYPE",
-      "Content-Type must be application/json.",
-    );
+    return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.");
   }
   const mediaType = input.contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   if (mediaType !== "application/json") {
-    return fail(
-      415,
-      "UNSUPPORTED_MEDIA_TYPE",
-      "Content-Type must be application/json.",
-    );
+    return fail(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.");
   }
 
   return { ok: true, value: true };
@@ -795,10 +792,7 @@ export function verifyMutatingRequestCsrf(
 // Path, Query, and Target URL Builders
 // ---------------------------------------------------------------------------
 
-export function validateUuidParam(
-  raw: string,
-  fieldName: string,
-): ValidationResult<string> {
+export function validateUuidParam(raw: string, fieldName: string): ValidationResult<string> {
   if (!UUID_PATTERN.test(raw)) {
     return fail(400, "INVALID_PAYLOAD", `Invalid ${fieldName} UUID parameter.`);
   }
@@ -819,11 +813,7 @@ export function parseAllowlistedSearchParams(
   const out = new Map<string, string>();
   for (const [key, value] of searchParams.entries()) {
     if (PROTOTYPE_POLLUTION_KEYS.has(key)) {
-      return fail(
-        400,
-        "PROTOTYPE_POLLUTION_REJECTED",
-        "Forbidden query parameter key.",
-      );
+      return fail(400, "PROTOTYPE_POLLUTION_REJECTED", "Forbidden query parameter key.");
     }
     if (key.includes("[") || key.includes("]")) {
       return fail(400, "INVALID_PAYLOAD", "Bracket query syntax is rejected.");
@@ -855,11 +845,7 @@ export function parsePaginationParams(
     }
     const n = Number(rawLimit);
     if (!Number.isInteger(n) || n < MIN_LIMIT || n > MAX_LIMIT) {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        `limit must be between ${MIN_LIMIT} and ${MAX_LIMIT}.`,
-      );
+      return fail(400, "INVALID_PAYLOAD", `limit must be between ${MIN_LIMIT} and ${MAX_LIMIT}.`);
     }
     limit = n;
   }
@@ -886,13 +872,7 @@ export function parsePaginationParams(
 export function parseTraceListQuery(
   searchParams: URLSearchParams,
 ): ValidationResult<URLSearchParams> {
-  const allowed = new Set([
-    "limit",
-    "offset",
-    "parityStatus",
-    "driftDetected",
-    "routePattern",
-  ]);
+  const allowed = new Set(["limit", "offset", "parityStatus", "driftDetected", "routePattern"]);
   const parsed = parseAllowlistedSearchParams(searchParams, allowed);
   if (!parsed.ok) {
     return parsed;
@@ -917,11 +897,7 @@ export function parseTraceListQuery(
   const driftDetected = parsed.value.get("driftDetected");
   if (driftDetected !== undefined) {
     if (driftDetected !== "true" && driftDetected !== "false") {
-      return fail(
-        400,
-        "INVALID_PAYLOAD",
-        "driftDetected filter must be 'true' or 'false'.",
-      );
+      return fail(400, "INVALID_PAYLOAD", "driftDetected filter must be 'true' or 'false'.");
     }
     rebuilt.set("driftDetected", driftDetected);
   }
@@ -984,15 +960,7 @@ export function isValidIsoTimestamp(value: string): boolean {
   const minute = Number(value.slice(14, 16));
   const second = Number(value.slice(17, 19));
 
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  ) {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
     return false;
   }
 
@@ -1022,10 +990,7 @@ export function isValidIsoTimestamp(value: string): boolean {
 // Mutating Request Body Validators
 // ---------------------------------------------------------------------------
 
-function getFiniteNumber(
-  body: Record<string, unknown>,
-  key: string,
-): ValidationResult<number> {
+function getFiniteNumber(body: Record<string, unknown>, key: string): ValidationResult<number> {
   const value = body[key];
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return fail(400, "INVALID_PAYLOAD", `${key} must be a finite number.`);
@@ -1033,10 +998,7 @@ function getFiniteNumber(
   return { ok: true, value };
 }
 
-function getBoolean(
-  body: Record<string, unknown>,
-  key: string,
-): ValidationResult<boolean> {
+function getBoolean(body: Record<string, unknown>, key: string): ValidationResult<boolean> {
   const value = body[key];
   if (typeof value !== "boolean") {
     return fail(400, "INVALID_PAYLOAD", `${key} must be a boolean.`);
@@ -1056,10 +1018,7 @@ function validateReasonText(raw: unknown): ValidationResult<string> {
     );
   }
   const trimmed = raw.trim();
-  if (
-    trimmed.length < MIN_OVERRIDE_REASON_LENGTH ||
-    raw.length > MAX_OVERRIDE_REASON_LENGTH
-  ) {
+  if (trimmed.length < MIN_OVERRIDE_REASON_LENGTH || raw.length > MAX_OVERRIDE_REASON_LENGTH) {
     return fail(
       400,
       "INVALID_PAYLOAD",
@@ -1069,9 +1028,7 @@ function validateReasonText(raw: unknown): ValidationResult<string> {
   return { ok: true, value: raw };
 }
 
-function validateOptionalActorLabel(
-  raw: unknown,
-): ValidationResult<string | undefined> {
+function validateOptionalActorLabel(raw: unknown): ValidationResult<string | undefined> {
   if (raw === undefined) {
     return { ok: true, value: undefined };
   }
@@ -1106,9 +1063,7 @@ function validateOptionalActorLabel(
   return { ok: true, value: stripped };
 }
 
-export function validateCreatePolicyBody(
-  parsed: unknown,
-): ValidationResult<CreatePolicyInput> {
+export function validateCreatePolicyBody(parsed: unknown): ValidationResult<CreatePolicyInput> {
   const obj = assertStrictPlainObject(
     parsed,
     CREATE_POLICY_ALLOWED_KEYS,
@@ -1153,29 +1108,17 @@ export function validateCreatePolicyBody(
     return fail(422, "POLICY_VIOLATION", "canaryPercent must be an integer in 0..100.");
   }
   if (shadowPercent.value + canaryPercent.value > 100) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      "shadowPercent + canaryPercent must be <= 100.",
-    );
+    return fail(422, "POLICY_VIOLATION", "shadowPercent + canaryPercent must be <= 100.");
   }
   if (allowLiveWrites.value && shadowPercent.value > 0) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      "allowLiveWrites cannot be true when shadowPercent > 0.",
-    );
+    return fail(422, "POLICY_VIOLATION", "allowLiveWrites cannot be true when shadowPercent > 0.");
   }
   if (
     !Number.isInteger(minSampleSize.value) ||
     minSampleSize.value < 1 ||
     minSampleSize.value > MAX_INT4
   ) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      `minSampleSize must be an integer in 1..${MAX_INT4}.`,
-    );
+    return fail(422, "POLICY_VIOLATION", `minSampleSize must be an integer in 1..${MAX_INT4}.`);
   }
   if (
     !Number.isInteger(windowSeconds.value) ||
@@ -1192,32 +1135,20 @@ export function validateCreatePolicyBody(
     return fail(422, "POLICY_VIOLATION", "minParityRate must be in 0..1.");
   }
   if (hardParityFloor.value < 0 || hardParityFloor.value > minParityRate.value) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      "hardParityFloor must be in 0..minParityRate.",
-    );
+    return fail(422, "POLICY_VIOLATION", "hardParityFloor must be in 0..minParityRate.");
   }
   if (maxErrorRateDelta.value < 0 || maxErrorRateDelta.value > 1) {
     return fail(422, "POLICY_VIOLATION", "maxErrorRateDelta must be in 0..1.");
   }
   if (maxP99Ratio.value < 1 || maxP99Ratio.value > MAX_POLICY_P99_RATIO) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      `maxP99Ratio must be in 1..${MAX_POLICY_P99_RATIO}.`,
-    );
+    return fail(422, "POLICY_VIOLATION", `maxP99Ratio must be in 1..${MAX_POLICY_P99_RATIO}.`);
   }
   if (
     !Number.isInteger(maxDbDriftEvents.value) ||
     maxDbDriftEvents.value < 0 ||
     maxDbDriftEvents.value > MAX_INT4
   ) {
-    return fail(
-      422,
-      "POLICY_VIOLATION",
-      `maxDbDriftEvents must be an integer in 0..${MAX_INT4}.`,
-    );
+    return fail(422, "POLICY_VIOLATION", `maxDbDriftEvents must be an integer in 0..${MAX_INT4}.`);
   }
 
   return {
@@ -1237,9 +1168,7 @@ export function validateCreatePolicyBody(
   };
 }
 
-export function validateEvaluateGateBody(
-  parsed: unknown,
-): ValidationResult<EvaluateGateInput> {
+export function validateEvaluateGateBody(parsed: unknown): ValidationResult<EvaluateGateInput> {
   const obj = assertStrictPlainObject(parsed, EVALUATE_GATE_ALLOWED_KEYS);
   if (!obj.ok) return obj;
   const b = obj.value;
@@ -1270,11 +1199,7 @@ export function validateEvaluateGateBody(
   }
 
   if ((rawStart !== undefined) !== (rawEnd !== undefined)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      "Specify both windowStart and windowEnd, or omit both.",
-    );
+    return fail(400, "INVALID_PAYLOAD", "Specify both windowStart and windowEnd, or omit both.");
   }
 
   if (rawStart !== undefined && rawEnd !== undefined) {
@@ -1299,9 +1224,7 @@ export function validateEvaluateGateBody(
   };
 }
 
-export function validateManualRollbackBody(
-  parsed: unknown,
-): ValidationResult<ManualRollbackInput> {
+export function validateManualRollbackBody(parsed: unknown): ValidationResult<ManualRollbackInput> {
   const obj = assertStrictPlainObject(parsed, ROLLBACK_ALLOWED_KEYS, ["reason"]);
   if (!obj.ok) return obj;
   const reason = validateReasonText(obj.value["reason"]);
@@ -1317,21 +1240,12 @@ export function validateManualRollbackBody(
   };
 }
 
-export function validateManualOverrideBody(
-  parsed: unknown,
-): ValidationResult<ManualOverrideInput> {
-  const obj = assertStrictPlainObject(parsed, OVERRIDE_ALLOWED_KEYS, [
-    "decision",
-    "reason",
-  ]);
+export function validateManualOverrideBody(parsed: unknown): ValidationResult<ManualOverrideInput> {
+  const obj = assertStrictPlainObject(parsed, OVERRIDE_ALLOWED_KEYS, ["decision", "reason"]);
   if (!obj.ok) return obj;
   const rawDecision = obj.value["decision"];
   if (typeof rawDecision !== "string" || !GATE_DECISION_SET.has(rawDecision)) {
-    return fail(
-      400,
-      "INVALID_PAYLOAD",
-      "decision must be 'PASS', 'HOLD', or 'ROLLBACK'.",
-    );
+    return fail(400, "INVALID_PAYLOAD", "decision must be 'PASS', 'HOLD', or 'ROLLBACK'.");
   }
   const reason = validateReasonText(obj.value["reason"]);
   if (!reason.ok) return reason;
@@ -1397,9 +1311,7 @@ export function parseUpstreamErrorEnvelope(
   };
 }
 
-export function sanitizeRetryAfterHeader(
-  raw: string | string[] | null | undefined,
-): string | null {
+export function sanitizeRetryAfterHeader(raw: string | string[] | null | undefined): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (typeof value !== "string") {
     return null;

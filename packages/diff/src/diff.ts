@@ -111,12 +111,7 @@ function assertPositiveIntInRange(
   if (value === undefined) {
     return fallback;
   }
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
-  ) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
     throw new DiffConfigError(
       "INVALID_CONFIG",
       `${name} must be an integer between ${min} and ${max}.`,
@@ -125,28 +120,17 @@ function assertPositiveIntInRange(
   return value;
 }
 
-function assertFiniteNonNegative(
-  name: string,
-  value: unknown,
-  fallback: number,
-): number {
+function assertFiniteNonNegative(name: string, value: unknown, fallback: number): number {
   if (value === undefined) {
     return fallback;
   }
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new DiffConfigError(
-      "INVALID_CONFIG",
-      `${name} must be a finite number >= 0.`,
-    );
+    throw new DiffConfigError("INVALID_CONFIG", `${name} must be a finite number >= 0.`);
   }
   return value;
 }
 
-function assertBoolean(
-  name: string,
-  value: unknown,
-  fallback: boolean,
-): boolean {
+function assertBoolean(name: string, value: unknown, fallback: boolean): boolean {
   if (value === undefined) {
     return fallback;
   }
@@ -183,10 +167,7 @@ export function normalizeDiffConfig(config?: DiffConfig): NormalizedDiffConfig {
   }
 
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
-    throw new DiffConfigError(
-      "INVALID_CONFIG",
-      "Diff config must be a plain object.",
-    );
+    throw new DiffConfigError("INVALID_CONFIG", "Diff config must be a plain object.");
   }
 
   if (hasPrototypePollutionOwnKey(config)) {
@@ -214,33 +195,18 @@ export function normalizeDiffConfig(config?: DiffConfig): NormalizedDiffConfig {
   }
 
   const epsilon = assertFiniteNonNegative("epsilon", config.epsilon, 0);
-  const relativeEpsilon = assertFiniteNonNegative(
-    "relativeEpsilon",
-    config.relativeEpsilon,
-    0,
-  );
+  const relativeEpsilon = assertFiniteNonNegative("relativeEpsilon", config.relativeEpsilon, 0);
 
   let nanPolicy: NanPolicy = "mismatch";
   if (config.nanPolicy !== undefined) {
     if (config.nanPolicy !== "mismatch" && config.nanPolicy !== "match") {
-      throw new DiffConfigError(
-        "INVALID_CONFIG",
-        "nanPolicy must be 'mismatch' or 'match'.",
-      );
+      throw new DiffConfigError("INVALID_CONFIG", "nanPolicy must be 'mismatch' or 'match'.");
     }
     nanPolicy = config.nanPolicy;
   }
 
-  const treatMissingAsNull = assertBoolean(
-    "treatMissingAsNull",
-    config.treatMissingAsNull,
-    false,
-  );
-  const ignoreArrayOrder = assertBoolean(
-    "ignoreArrayOrder",
-    config.ignoreArrayOrder,
-    false,
-  );
+  const treatMissingAsNull = assertBoolean("treatMissingAsNull", config.treatMissingAsNull, false);
+  const ignoreArrayOrder = assertBoolean("ignoreArrayOrder", config.ignoreArrayOrder, false);
 
   const rawVolatilePaths = config.volatilePaths ?? [];
   const compiledVolatilePaths = compileVolatilePaths(rawVolatilePaths);
@@ -359,10 +325,7 @@ function formatPath(segments: readonly (string | number)[]): string {
   return out;
 }
 
-function formatNonSensitivePreview(
-  value: unknown,
-  maxChars: number,
-): JsonValue | undefined {
+function formatNonSensitivePreview(value: unknown, maxChars: number): JsonValue | undefined {
   if (value === MISSING_SENTINEL || value === undefined) {
     return undefined;
   }
@@ -456,7 +419,7 @@ function numbersEqual(
 
   // Guard against IEEE-754 overflow when subtracting opposite-signed extreme magnitudes
   // (e.g. Number.MAX_VALUE vs -Number.MAX_VALUE).
-  const oppositeSigns = (a >= 0) !== (b >= 0);
+  const oppositeSigns = a >= 0 !== b >= 0;
   if (oppositeSigns && absA > Number.MAX_VALUE - absB) {
     if (relativeEpsilon >= 2) {
       return true;
@@ -516,10 +479,7 @@ function createDiffContext(config: NormalizedDiffConfig): DiffContext {
   };
 }
 
-function recordFormattedStrippedPath(
-  ctx: DiffContext,
-  formatted: string,
-): void {
+function recordFormattedStrippedPath(ctx: DiffContext, formatted: string): void {
   ctx.strippedCount += 1;
   if (ctx.strippedSet.has(formatted)) {
     return;
@@ -532,10 +492,7 @@ function recordFormattedStrippedPath(
   }
 }
 
-function recordStrippedPath(
-  ctx: DiffContext,
-  segments: readonly (string | number)[],
-): void {
+function recordStrippedPath(ctx: DiffContext, segments: readonly (string | number)[]): void {
   recordFormattedStrippedPath(ctx, formatPath(segments));
 }
 
@@ -565,14 +522,8 @@ function recordEntry(
     entry.candidate = REDACTION_MARKERS.VALUE;
     entry.message = "Sensitive field differs";
   } else {
-    const bPreview = formatNonSensitivePreview(
-      baseline,
-      ctx.config.maxValuePreviewChars,
-    );
-    const cPreview = formatNonSensitivePreview(
-      candidate,
-      ctx.config.maxValuePreviewChars,
-    );
+    const bPreview = formatNonSensitivePreview(baseline, ctx.config.maxValuePreviewChars);
+    const cPreview = formatNonSensitivePreview(candidate, ctx.config.maxValuePreviewChars);
     if (bPreview !== undefined) {
       entry.baseline = bPreview;
     }
@@ -597,15 +548,7 @@ function triggerFatal(
   if (ctx.fatalErrorCode === undefined) {
     ctx.fatalErrorCode = errorCode;
   }
-  recordEntry(
-    ctx,
-    segments,
-    kind,
-    MISSING_SENTINEL,
-    MISSING_SENTINEL,
-    false,
-    message,
-  );
+  recordEntry(ctx, segments, kind, MISSING_SENTINEL, MISSING_SENTINEL, false, message);
 }
 
 function isVolatileSegmentPath(
@@ -662,10 +605,7 @@ function extractSortedEnumerableKeys(
   return keys;
 }
 
-function visitNodeBudget(
-  ctx: DiffContext,
-  segments: readonly (string | number)[],
-): boolean {
+function visitNodeBudget(ctx: DiffContext, segments: readonly (string | number)[]): boolean {
   ctx.nodesVisited += 1;
   if (ctx.nodesVisited > ctx.config.maxNodes) {
     triggerFatal(
@@ -810,10 +750,7 @@ function scanSingleSubtreeSafety(
         const enumKeys: string[] = [];
         for (let i = 0; i < names.length; i += 1) {
           const name = names[i];
-          if (
-            name !== undefined &&
-            Object.prototype.propertyIsEnumerable.call(rec, name)
-          ) {
+          if (name !== undefined && Object.prototype.propertyIsEnumerable.call(rec, name)) {
             enumKeys.push(name);
           }
         }
@@ -954,10 +891,7 @@ function diffUnorderedArrays(
   const bMatchForA = new Array<number>(aLen).fill(-1);
   const aMatchForB = new Array<number>(bLen).fill(-1);
   const edgeCache = new Map<number, boolean>();
-  const strippedCache = new Map<
-    number,
-    { paths: string[]; truncated: boolean }
-  >();
+  const strippedCache = new Map<number, { paths: string[]; truncated: boolean }>();
 
   const testEdge = (i: number, j: number): boolean => {
     const key = i * bLen + j;
@@ -1057,15 +991,7 @@ function diffUnorderedArrays(
   // Fail-closed safety scan for unmatched elements (e.g. empty opposite array skipped probes).
   for (let i = 0; i < aLen; i += 1) {
     if (bMatchForA[i] === -1) {
-      if (
-        !scanSingleSubtreeSafety(
-          a[i],
-          ctx.baselineAncestors,
-          [...segments, i],
-          depth + 1,
-          ctx,
-        )
-      ) {
+      if (!scanSingleSubtreeSafety(a[i], ctx.baselineAncestors, [...segments, i], depth + 1, ctx)) {
         return;
       }
     }
@@ -1073,13 +999,7 @@ function diffUnorderedArrays(
   for (let j = 0; j < bLen; j += 1) {
     if (aMatchForB[j] === -1) {
       if (
-        !scanSingleSubtreeSafety(
-          b[j],
-          ctx.candidateAncestors,
-          [...segments, j],
-          depth + 1,
-          ctx,
-        )
+        !scanSingleSubtreeSafety(b[j], ctx.candidateAncestors, [...segments, j], depth + 1, ctx)
       ) {
         return;
       }
@@ -1316,10 +1236,7 @@ function diffNode(
       return;
     }
 
-    if (
-      ctx.baselineAncestors.has(arrA) ||
-      ctx.candidateAncestors.has(arrB)
-    ) {
+    if (ctx.baselineAncestors.has(arrA) || ctx.candidateAncestors.has(arrB)) {
       triggerFatal(
         ctx,
         segments,
@@ -1330,10 +1247,7 @@ function diffNode(
       return;
     }
 
-    if (
-      arrA.length > ctx.config.maxArrayLength ||
-      arrB.length > ctx.config.maxArrayLength
-    ) {
+    if (arrA.length > ctx.config.maxArrayLength || arrB.length > ctx.config.maxArrayLength) {
       triggerFatal(
         ctx,
         segments,
@@ -1582,10 +1496,7 @@ function finalizeSummary(
   );
 }
 
-function inspectDbMutations(
-  dbMutations: unknown,
-  ctx: DiffContext,
-): boolean {
+function inspectDbMutations(dbMutations: unknown, ctx: DiffContext): boolean {
   if (dbMutations === undefined) {
     return false;
   }
@@ -1671,15 +1582,7 @@ function inspectDbMutations(
       if (typeof op === "string") {
         parts.push(`op=${scrubTextInline(op, 16)}`);
       }
-      recordEntry(
-        ctx,
-        ["dbMutations", i],
-        "db_drift",
-        false,
-        true,
-        false,
-        parts.join(" "),
-      );
+      recordEntry(ctx, ["dbMutations", i], "db_drift", false, true, false, parts.join(" "));
     }
   }
 
@@ -1748,9 +1651,7 @@ export function diffJsonValues(
  *   - Any `dbMutations` entry with `driftAgainstBaseline === true` forces
  *     `driftDetected: true` even when HTTP status and body match.
  */
-export function compareResponses(
-  input: TraceComparisonInput,
-): TraceComparisonResult {
+export function compareResponses(input: TraceComparisonInput): TraceComparisonResult {
   const config = normalizeDiffConfig(input.config);
   const ctx = createDiffContext(config);
 
@@ -1834,10 +1735,7 @@ export function compareResponses(
       };
     }
 
-    if (
-      hasPrototypePollutionOwnKey(baseline) ||
-      hasPrototypePollutionOwnKey(candidate)
-    ) {
+    if (hasPrototypePollutionOwnKey(baseline) || hasPrototypePollutionOwnKey(candidate)) {
       triggerFatal(
         ctx,
         [],
@@ -1890,11 +1788,9 @@ export function compareResponses(
     }
 
     const hasBaselineBody =
-      Object.prototype.hasOwnProperty.call(baseline, "body") &&
-      baseline.body !== undefined;
+      Object.prototype.hasOwnProperty.call(baseline, "body") && baseline.body !== undefined;
     const hasCandidateBody =
-      Object.prototype.hasOwnProperty.call(candidate, "body") &&
-      candidate.body !== undefined;
+      Object.prototype.hasOwnProperty.call(candidate, "body") && candidate.body !== undefined;
 
     const preBodyDiffCount = ctx.totalDiffCount;
     diffNode(

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.next/
+coverage/
+target/
+package-lock.json
+*.sql
+*.py
+*.rs
+*.md
+*.json
+.git/
