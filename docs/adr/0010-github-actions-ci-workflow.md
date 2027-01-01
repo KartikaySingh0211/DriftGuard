@@ -38,11 +38,14 @@ Constraints:
 Adopted **Option D** in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml):
 - Triggers on `push` and `pull_request` for `main`, `develop`, and `phase/**`.
 - Top-level `permissions: contents: read`, `persist-credentials: false`, `timeout-minutes: 15` per job, and `concurrency` cancellation.
-- **`verify` job (Node 24, `ubuntu-latest`):** `npm ci`, `npm audit --omit=dev --audit-level=high`, `npm run build` (all 6 workspaces incl. `next build`), `npm run typecheck`, `npm test` (including client bundle secret-isolation checks and the symlink test on Linux), plus syntax checks on `scripts/demo-e2e.mjs` and `examples/orders-python/server.py`.
-- **`integration-postgres16` job (Node 24, `ubuntu-latest`):** `npm ci`, builds `@driftguard/contracts` → `@driftguard/emitter` → `@driftguard/diff` → `@driftguard/control-plane`, pulls `postgres:16-alpine`, runs `npm run test:integration --workspace=@driftguard/control-plane`, and guarantees cleanup with `if: always()`.
+- **`verify` job (Node 24, `ubuntu-latest`):** Native SHA-256 checkout (`git init --object-format=sha256`), `npm ci`, `npm audit --omit=dev --audit-level=high`, `npm run build` (all 6 workspaces incl. `next build`), `npm run typecheck`, `npm test` (including client bundle secret-isolation checks and the symlink test on Linux), plus syntax checks on `scripts/demo-e2e.mjs` and `examples/orders-python/server.py`.
+- **`integration-postgres16` job (Node 24, `ubuntu-latest`):** Native SHA-256 checkout (`git init --object-format=sha256`), `npm ci`, builds `@driftguard/contracts` → `@driftguard/emitter` → `@driftguard/diff` → `@driftguard/control-plane`, pulls `postgres:16-alpine`, runs `npm run test:integration --workspace=@driftguard/control-plane`, and guarantees cleanup with `if: always()`.
+
+**Why native `git init --object-format=sha256` instead of `actions/checkout@v4`:**
+DriftGuard's GitHub remote uses the SHA-256 Git object format. `actions/checkout@v4` pre-initializes an empty SHA-1 repository before running `git fetch`, which fails with `fatal: couldn't find remote ref <sha256>`. Initializing with `--object-format=sha256`, passing ref/SHA via `env:`, using zero credentials on public checkout, and asserting `git rev-parse HEAD == CHECKOUT_SHA` keeps CI both compatible and credential-free. (If the repository is later made private, inject a short-lived `github.token` via ephemeral `-c http.https://github.com/.extraheader` without persisting it to `.git/config`.)
 
 **Accepted trade-offs & out of scope:**
-- Actions currently reference major tags (`actions/checkout@v4`, `actions/setup-node@v4`) rather than immutable commit SHAs; SHA pinning (e.g., via Dependabot/Renovate) is a recommended future hardening pass once verified against GitHub.
+- `actions/setup-node@v4` currently references a major tag rather than an immutable commit SHA; SHA pinning (e.g., via Dependabot/Renovate) is a recommended future hardening pass once verified against GitHub.
 - Full `npm run demo` (Dockerized Rust candidate), Playwright browser E2E tests, and ESLint/Prettier checks remain out of scope for this workflow.
 
 ## Rollback / Mitigation

@@ -28,10 +28,21 @@ jobs:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Checkout SHA-256 repository
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          CHECKOUT_REF: ${{ github.ref }}
+          CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          if ! git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_SHA"; then
+            git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          fi
+          git checkout --detach --force FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -66,10 +77,21 @@ jobs:
     env:
       CI: "true"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Checkout SHA-256 repository
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          CHECKOUT_REF: ${{ github.ref }}
+          CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          if ! git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_SHA"; then
+            git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          fi
+          git checkout --detach --force FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
