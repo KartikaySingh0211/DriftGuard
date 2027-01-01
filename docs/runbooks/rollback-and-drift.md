@@ -3,6 +3,8 @@
 ## Purpose
 Standard operating procedure for diagnosing, containing, and recovering from automated or manual `HOLD` / `ROLLBACK` gate events during a phased migration using `@driftguard/control-plane` and `@driftguard/proxy`.
 
+> **Tip — Rehearsing Rollback Drills Locally:** To practice `rounding_drift`, `http_500_spike`, `db_row_mismatch` (sub-threshold drift-first rollback), and `candidate_hang` containment end to end against ephemeral PostgreSQL 16, proxy, control plane, and console instances without touching real environments, run `npm run build && npm run demo` (or `make demo`). Expected assertions and sanitized reference output are documented in [`docs/benchmarks/README.md`](../benchmarks/README.md).
+
 ## Gate Evaluation Priority & Severity Triggers
 `evaluateGateWindow` in [`apps/control-plane/src/gate-evaluator.ts`](../../apps/control-plane/src/gate-evaluator.ts) evaluates each sliding window strictly in priority order (drift and errors always override latency):
 

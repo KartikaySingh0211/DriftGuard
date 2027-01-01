@@ -2,7 +2,7 @@
 
 **DriftGuard** is a self-hostable control plane and verification layer for **phased, zero-downtime language and runtime migrations** (for example, migrating services or hot paths from Python or Node.js to Rust). Instead of relying solely on aggregate HTTP metrics or ad-hoc SQL checks, it correlates mirrored request/response pairs with database mutation fingerprints on a shared `trace_key`, computes deterministic semantic diffs, and evaluates sliding-window `PASS`, `HOLD`, and `ROLLBACK` cutover gates with immutable audit logs.
 
-[![Status](https://img.shields.io/badge/Status-Phase%204.1%20Implemented%20%28v0.3.0%20on%20main%29-brightgreen)](docs/roadmap.md)
+[![Status](https://img.shields.io/badge/Status-Phase%204%20%284.1%20%2B%204.2%29%20Implemented%20%28v0.3.0%20on%20main%29-brightgreen)](docs/roadmap.md)
 [![Console](https://img.shields.io/badge/%40driftguard%2Fconsole-Next.js%2016%20%2B%20BFF-000000?logo=next.js&logoColor=white)](apps/console/package.json)
 [![Control Plane](https://img.shields.io/badge/%40driftguard%2Fcontrol--plane-NestJS%20%2B%20PostgreSQL-E0234E?logo=nestjs&logoColor=white)](apps/control-plane/src/index.ts)
 [![Contracts](https://img.shields.io/badge/%40driftguard%2Fcontracts-TypeScript%20%28Zero%20Runtime%20Deps%29-3178C6?logo=typescript&logoColor=white)](packages/contracts/src/index.ts)
@@ -12,14 +12,14 @@
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2013%2B-4169E1?logo=postgresql&logoColor=white)](db/migrations/0001_initial_schema.sql)
 [![Next.js](https://img.shields.io/badge/UI-Next.js%2016.5.3%20App%20Router-black?logo=next.js&logoColor=white)](apps/console/package.json)
 [![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20CSS%204.3.5-06B6D4?logo=tailwindcss&logoColor=white)](apps/console/package.json)
-[![Sample Targets](https://img.shields.io/badge/Sample%20Targets-Python%20%E2%86%92%20Rust-3776AB?logo=python&logoColor=white)](docs/roadmap.md)
+[![Sample Targets](https://img.shields.io/badge/Sample%20Targets-Python%20%E2%86%92%20Rust-3776AB?logo=python&logoColor=white)](examples/orders-python/server.py)
 [![ADR Policy](https://img.shields.io/badge/ADRs-Mandatory-blue)](docs/adr/0000-template.md)
 [![Versioning](https://img.shields.io/badge/Versioning-SemVer-informational)](docs/git-workflow.md)
 
 ---
 
 > [!NOTE]
-> **Project Status (Phase 4.1 Implemented — `v0.3.0` on `main`):** DriftGuard now includes **Phase 1.1** (PostgreSQL 13+ schema migration, rollback/seed scripts, `@driftguard/contracts`, fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 helpers, Draft 2020-12 JSON Schema, 43 tests), **Phase 1.2** (`@driftguard/diff` semantic diff engine, `driftguard-replay` CLI, 18 core fixtures, 41 passing tests + 1 Windows symlink skip), **Phase 2.1** (`@driftguard/proxy` zero-external-dependency non-blocking shadow/canary reverse proxy, `driftguard-proxy` CLI, separate admin server, bounded `ShadowQueue` & `BoundedTraceSink`, 6-scenario fault-injection benchmark), **Phase 2.2** (write-path isolation & `IdempotencyGuard`, unconditional method-override blocking, candidate-only isolation headers, `@driftguard/emitter`, opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, 27 emitter tests, 63 total proxy tests, and live `PostgreSQL 16.16` Docker verification), **Phase 3.1** (`@driftguard/control-plane` native ESM NestJS + Express 5 + `pg` ingestion/correlation API, strict HMAC-over-Bearer & SHA-256 Bearer auth, pre-auth/post-auth rate limiting, server-side diff & re-redaction, `SAVEPOINT` partial failure isolation, first-write-wins idempotency & out-of-order orphan backfill), **Phase 3.2** (append-only `cutover_policies` versioning, deterministic drift-first sliding-window gate FSM, 64-bit `pg_advisory_xact_lock` serialization, atomic rollback resets, principal action scopes, bound/redacted manual overrides, opt-in `GateWorkerService`, and post-commit SSRF-hardened `RollbackWebhookClient`), and **Phase 4.1** (`@driftguard/console` Next.js `16.5.3` App Router + Tailwind CSS `4.3.5` operator console with hardened same-origin BFF, 11 API route files, per-request CSPRNG CSP nonces via `src/proxy.ts`, direct `node:http`/`node:https` upstream transport, in-handler CSRF protection, single-flight bounded polling, and fail-closed confirmation dialogs; `24/24` console tests + `29/29 PASS` live `next start` mock-upstream smoke test). Live `LISTEN/NOTIFY` collector daemon, full browser-driven E2E / Playwright walkthrough & screenshots, combined live `next start` + control-plane + PostgreSQL run, and Phase 4.2 end-to-end Python-to-Rust demo harness have not been run/built yet.
+> **Project Status (Phase 4 (4.1 + 4.2) Implemented — `v0.3.0` on `main`):** DriftGuard includes **Phase 1.1** (PostgreSQL 13+ schema migration, rollback/seed scripts, `@driftguard/contracts`, fail-closed PII/secret redactor, ingestion validator, HMAC-SHA256 helpers, Draft 2020-12 JSON Schema, 43 tests), **Phase 1.2** (`@driftguard/diff` semantic diff engine, `driftguard-replay` CLI, 18 core fixtures, 41 passing tests + 1 Windows symlink skip), **Phase 2.1** (`@driftguard/proxy` zero-external-dependency non-blocking shadow/canary reverse proxy, `driftguard-proxy` CLI, separate admin server, bounded `ShadowQueue` & `BoundedTraceSink`, 6-scenario fault-injection benchmark), **Phase 2.2** (write-path isolation & `IdempotencyGuard`, unconditional method-override blocking, candidate-only isolation headers, `@driftguard/emitter`, opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, 27 emitter tests, 63 total proxy tests, and live `PostgreSQL 16.16` Docker verification), **Phase 3.1** (`@driftguard/control-plane` native ESM NestJS + Express 5 + `pg` ingestion/correlation API, strict HMAC-over-Bearer & SHA-256 Bearer auth, pre-auth/post-auth rate limiting, server-side diff & re-redaction, `SAVEPOINT` partial failure isolation, first-write-wins idempotency & out-of-order orphan backfill), **Phase 3.2** (append-only `cutover_policies` versioning, deterministic drift-first sliding-window gate FSM, 64-bit `pg_advisory_xact_lock` serialization, atomic rollback resets, principal action scopes, bound/redacted manual overrides, opt-in `GateWorkerService`, and post-commit SSRF-hardened `RollbackWebhookClient`), **Phase 4.1** (`@driftguard/console` Next.js `16.5.3` App Router + Tailwind CSS `4.3.5` operator console with hardened same-origin BFF, 11 API route files, per-request CSPRNG CSP nonces via `src/proxy.ts`, direct `node:http`/`node:https` upstream transport, in-handler CSRF protection, single-flight bounded polling, and fail-closed confirmation dialogs; `24/24` console tests + `29/29 PASS` live `next start` smoke test), and **Phase 4.2** (one-command end-to-end Python-to-Rust benchmark harness `scripts/demo-e2e.mjs` / `npm run demo` / `make demo`, `examples/orders-python/server.py`, hardened non-root Dockerized `examples/orders-rust/`, `34/34` Rust negative HTTP checks, and `PASS` full-stack verification in `18.3s` across all 5 fault scenarios + live `@driftguard/console` + control plane + PostgreSQL 16 recorded in [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json)). Deferred outside v1: Playwright browser UI screenshots, live `LISTEN/NOTIFY` collector daemon, production SSO/RBAC, and ESLint/Prettier tooling.
 
 ---
 
@@ -37,6 +37,16 @@ DriftGuard is designed to solve these problems together through **non-blocking b
 
 ---
 
+## Why DriftGuard vs. Alternatives
+
+For the full engineering comparison matrix (semantic parity, DB mutation drift, non-idempotent write safety, baseline isolation, drift-first gating/audit, redaction before persistence, and operational footprint), see **[`docs/benchmarks/README.md` — Why DriftGuard vs. Alternatives](docs/benchmarks/README.md#why-driftguard-vs-alternatives)**:
+
+- **vs. generic traffic shadowing (e.g., Envoy mirror only):** Envoy mirrors traffic safely but does not bundle fail-closed redaction, semantic diffing, `trace_key`-to-DB mutation correlation, or a drift-first cutover gate FSM with immutable audit logs.
+- **vs. blue/green deploys + aggregate APM alerts:** Aggregate 5xx and latency dashboards miss silent HTTP `200` rounding/schema drift and hidden database column mismatches until after live user writes land.
+- **vs. ad-hoc manual diff scripts:** One-off scripts rarely enforce cycle/budget bounds, anti-suppression volatile-path guards, pre-persistence redaction, or automated rollback webhooks.
+
+---
+
 ## ⚡ Core Capabilities (Implemented vs. Planned)
 
 1. **Correlated Ingestion Contract, Schema, Redactor & Control-Plane API (`Phase 1.1` & `Phase 3.1` — Implemented)**:
@@ -49,8 +59,8 @@ DriftGuard is designed to solve these problems together through **non-blocking b
    Provides `@driftguard/emitter` (`computeRowFingerprint`, `DbMutationCorrelator`, `BoundedMutationEmitter`) and the opt-in PostgreSQL 13+ hook `db/hooks/row_fingerprint_emitter.sql` to emit metadata-only `rowFingerprint` (`^sha256:[0-9a-f]{64}$`) events with cross-runtime JS ↔ PG canonical parity and out-of-order correlation on `(migrationId, traceKey, tableName, operation)`.
 5. **Sliding-Window Cutover Gate FSM & Audit Trail (`Phase 3.2` — Implemented)**:
    Evaluates `parity_rate`, `p99_ratio`, `error_rate_delta`, and `db_drift_count` over sliding windows with minimum-sample guards to prevent low-traffic flapping while immediately rolling back hard DB drift (`db_drift_count > max_db_drift_events`) even below `min_sample_size`. Includes 64-bit `pg_advisory_xact_lock` serialization, append-only `cutover_policies` and `gate_evaluations`, bound actors and redacted override reasons, atomic rollback resets, principal action scopes, opt-in `GateWorkerService`, and post-commit SSRF-hardened proxy rollback webhooks.
-6. **Operator Cutover Console (`Phase 4.1` — Implemented) & Reproducible Demo Proof (`Phase 4.2` — Planned)**:
-   Next.js `16.5.3` App Router + Tailwind CSS `4.3.5` operator console (`@driftguard/console`) with a hardened same-origin BFF (zero browser Bearer tokens, per-request nonce CSP via `src/proxy.ts`, in-handler CSRF, direct `node:http`/`node:https` transport, single-flight bounded polling, and explicit rollback/override/`allowLiveWrites` confirmations). The Python baseline vs. Rust candidate end-to-end demo harness remains planned for Phase 4.2.
+6. **Operator Cutover Console (`Phase 4.1` — Implemented) & Reproducible Demo Proof (`Phase 4.2` — Implemented)**:
+   Next.js `16.5.3` App Router + Tailwind CSS `4.3.5` operator console (`@driftguard/console`) with a hardened same-origin BFF (zero browser Bearer tokens, per-request nonce CSP via `src/proxy.ts`, in-handler CSRF, direct `node:http`/`node:https` transport, single-flight bounded polling, and explicit rollback/override/`allowLiveWrites` confirmations), plus the one-command Python-to-Rust end-to-end demo and benchmark harness (`npm run demo` / `make demo` → [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json)).
 
 ---
 
@@ -73,7 +83,7 @@ flowchart TD
         Candidate["Candidate Service<br/>(Rust — async / gated)"]
     end
 
-    Console <-->|"REST / SSE"| API
+    Console <-->|"REST (HTTP Polling)"| API
     API <-->|"Persist / Query"| DB
     API -->|"Policy / Rollback"| Proxy
 
@@ -95,9 +105,20 @@ For storage boundaries, composite foreign-key isolation, indexing, and redaction
   pull_request_template.md  # Auto-populated PR checklist (ADR, docs, safety, review sign-offs)
 .gitignore                  # Excludes secrets, dependencies, build outputs, temp DB files
 CHANGELOG.md                # Keep a Changelog release history (SemVer)
+Makefile                    # Convenience target (`make demo` -> `npm run demo`)
 README.md                   # Project overview, architecture, docs index & status
-package.json                # npm workspaces root scripts (build, typecheck, test)
+package.json                # npm workspaces root scripts (build, typecheck, test, demo)
 package-lock.json           # Locked dev/test dependency graph
+scripts/
+  demo-e2e.mjs              # One-command Phase 4.2 end-to-end benchmark harness (shell: false)
+examples/
+  orders-python/
+    server.py               # Synthetic stdlib Python baseline fixture (non-production)
+  orders-rust/
+    .dockerignore
+    Cargo.toml              # Zero external crates (`[dependencies]` empty)
+    Dockerfile              # Multi-stage rust:1.86-alpine -> alpine:3.21, USER 10001:10001
+    src/main.rs             # Synthetic Rust candidate fixture with startup ORDERS_FAULT_MODE
 db/
   README.md                 # Migration application, rollback, role-separation & hook guide
   hooks/
@@ -235,6 +256,9 @@ docs/
   architecture.md           # High-level architecture, storage, redaction, diff, proxy & write-path boundaries
   api-contracts.md          # Complete ingestion, diffSummary, replay CLI, proxy Admin API & pg_notify contracts
   git-workflow.md           # Branching, Conventional Commits, PR gates & SemVer tags
+  benchmarks/
+    README.md               # Benchmark summary, methodology & "Why DriftGuard vs. Alternatives"
+    phase-4.2-e2e-results.json # Sanitized machine-readable output from `npm run demo`
   adr/
     0000-template.md        # Mandatory ADR template
     0001-git-workflow-and-versioning.md
@@ -245,6 +269,7 @@ docs/
     0006-batched-ingestion-and-correlation-pipeline.md
     0007-sliding-window-gate-fsm-and-rollback-audit.md
     0008-operator-console-bff-and-ui-architecture.md
+    0009-e2e-migration-benchmark-and-demo-harness.md
   runbooks/
     proxy-deployment-and-tuning.md  # Proxy CLI, tuning, admin API & troubleshooting SOP
     rollback-and-drift.md   # Operator SOP for HOLD / ROLLBACK & DB drift incidents
@@ -263,7 +288,7 @@ docs/
 | **Frontend / Operator UI** | Next.js `16.5.3` (App Router, Turbopack), React `19.2.9`, Tailwind CSS `4.3.5` (`@driftguard/console`) | Implemented (`Phase 4.1`) |
 | **Control Plane API & Gate Worker** | NestJS 11 + Express 5 + `pg`, TypeScript (`@driftguard/control-plane`) | Implemented (`Phase 3.1` + `Phase 3.2`) |
 | **Data Plane / Proxy** | TypeScript (`@driftguard/proxy`, `driftguard-proxy`) | Implemented (`Phase 2.1` + `Phase 2.2` write-path isolation) |
-| **Sample Migration Target** | Python baseline + Rust candidate + Postgres mutation emitter | Planned (`Phase 4.2`) |
+| **Sample Migration Target** | Python stdlib baseline + zero-crate Dockerized Rust candidate + E2E harness (`scripts/demo-e2e.mjs`) | Implemented (`Phase 4.2`, synthetic fixtures only) |
 
 ### Local Setup (Requires Node.js `>=20.0.0`)
 
@@ -301,14 +326,36 @@ npm run start -w @driftguard/console
 
 To apply the SQL schema and sample seed to a live PostgreSQL 13+ instance, see [`db/README.md`](db/README.md).
 
-> [!IMPORTANT]
-> **One-Command Demo & Local Stack:** Full runtime Docker/Compose stacks and an automated demo harness (e.g., `make demo` or equivalent) will be documented here only after they are implemented and reproducibly verified in **Phases 2–4**.
+### One-Command End-to-End Demo (`npm run demo` / `make demo`)
+
+Requires **Node.js `>=20.0.0`**, **Python 3**, and **Docker** (no local `rustc`/`cargo` needed). Runs ephemeral loopback-bound `postgres:16-alpine` (least-privilege `driftguard_writer`), `examples/orders-python/server.py`, hardened non-root Dockerized `examples/orders-rust/`, `@driftguard/proxy`, `@driftguard/control-plane`, and live `@driftguard/console` (`next start`), then writes sanitized output to [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json) and tears everything down automatically:
+
+```bash
+npm run build && npm run demo
+# or with GNU Make:
+npm run build && make demo
+```
+
+Latest verified run (`2027-01-01T08:29:39.543Z` → `2027-01-01T08:29:57.858Z`, `18.3s`, exit `0`, **`result: "PASS"`** — full breakdown and methodology in [`docs/benchmarks/README.md`](docs/benchmarks/README.md)):
+
+| Scenario | Reqs | Base Err | Parity Rate | DB Drift | Gate Decision | Key Verified Result |
+| :--- | ---: | ---: | ---: | ---: | :--- | :--- |
+| `healthy_parity` | 25 | 0 | 1 | 0 | `PASS` | `shadowIsolatedWrites: 10`, `sinkFlushed: 25`, `sinkDropped: 0`, baseline p99 `20.81` ms |
+| `rounding_drift` | 20 | 0 | 0 | 0 | `ROLLBACK` | `migrationStatus: "rolled_back"`, `webhookStatus: "succeeded"`, proxy `0%`/`0%` |
+| `http_500_spike` | 20 | 0 | 0 | 0 | `ROLLBACK` | `errorRateDelta: 1`, `webhookStatus: "succeeded"`, proxy `0%`/`0%` |
+| `db_row_mismatch` | 5 | 0 | 1 (`httpParityRate`) | 1 | `ROLLBACK` | `evaluatedSampleCount: 6` `< 20`, real `hmac-sha256` fingerprint mismatch, proxy `0%`/`0%` |
+| `candidate_hang` | 30 | 0 | — | — | — | `candidateHangMs: 2000`, `candidateTimeoutMs: 200`, `candidateTimedOut: 30`, baseline p99 `14.35` ms |
+
+Live console verification in the same run: `homeStatus: 200`, `uniqueNonceCsp: true`, `healthStatus: 200`, `migrationsCount: 5`, `roundingDriftTraceCount: 20`, `dbDriftRollbackVisible: true`, `missingCsrfRollbackStatus: 403`.
+
+> [!NOTE]
+> `examples/orders-python/` and `examples/orders-rust/` are **synthetic benchmark fixtures only** (not production templates). Inside its container, `orders-rust` defaults `ORDERS_HOST` to `0.0.0.0`; always bind published ports to `127.0.0.1` (`-p 127.0.0.1:<port>:8082`).
 
 ---
 
 ## 🧪 Testing & Verification
 
-Reproducible commands and verified outputs through **Phase 4, Sub-Phase 4.1** (verified on Node `v24.4.1`, Windows PowerShell, embedded PostgreSQL WASM via `@electric-sql/pglite`, and live ephemeral `PostgreSQL 16.16` via Docker `postgres:16-alpine`):
+Reproducible commands and verified outputs through **Phase 4, Sub-Phase 4.2** (verified on Node `v24.4.1`, Windows PowerShell, embedded PostgreSQL WASM via `@electric-sql/pglite`, and live ephemeral `PostgreSQL 16.16` via Docker `postgres:16-alpine`):
 
 | Command | Result | Verified Output Summary |
 | :--- | :--- | :--- |
@@ -316,6 +363,8 @@ Reproducible commands and verified outputs through **Phase 4, Sub-Phase 4.1** (v
 | `npm run build` | Pass | Exit `0` across all 6 workspaces (`contracts` → `emitter` → `diff` → `proxy` → `control-plane` → `console`; Next.js `16.5.3` Turbopack, 14 dynamic routes + `ƒ Proxy (Middleware)`) |
 | `npm run typecheck` | Pass | Exit `0` across all 6 workspaces (`contracts`, `emitter`, `diff`, `proxy`, `control-plane`, `console`) |
 | `npm test` | Pass | Exit `0` — `@driftguard/contracts`: `43/43`; `@driftguard/diff`: `41/41` + `1` Windows symlink `EPERM` skip; `@driftguard/emitter`: `27/27`; `@driftguard/proxy`: `63/63`; `@driftguard/console`: `24/24` (incl. `bundle-check.test.mjs` against `.next/static/`); `@driftguard/control-plane`: `46/46` [unit + FSM/webhook/worker] — **`244 pass, 0 fail, 1 skip`** |
+| `npm run build && npm run demo` (`make demo`) | Pass | Exit `0` (`18.3s`) — **`result: "PASS"`** across all 5 Python-to-Rust scenarios (`healthy_parity`, `rounding_drift`, `http_500_spike`, `db_row_mismatch`, `candidate_hang`) + live `@driftguard/console` + control plane + PostgreSQL 16 (`driftguard_writer`); raw JSON at [`docs/benchmarks/phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json) |
+| `orders-rust` negative HTTP checks | Pass | **`34/34`** checks passing against containerized `examples/orders-rust/` (malformed framing, invalid methods/paths, header/body bounds, strict JSON parsing, startup `ORDERS_FAULT_MODE`/`ORDERS_HANG_MS` bounds) |
 | Live `next start` smoke test (disposable mock upstream on `127.0.0.1`) | Pass | **`29/29 PASS`** — unique per-request CSP nonces matching `11/11` (`/`) and `12/12` (`/migrations/<uuid>`) `<script>` tags, zero `'unsafe-eval'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store`, no `X-Powered-By`, zero CORS headers, zero `Cookie`/`X-DriftGuard-*` forwarding, `403` CSRF before bad-UUID `400` on all 4 mutating `POST` routes, `415`/`413` guards, `404` on `/api/ingest/correlation` and `/api/policy`, `302` → `502` without redirect following, and `Retry-After` forwarding |
 | `npm run test:integration --workspace=@driftguard/control-plane` | Pass | Exit `0` — **`21 pass, 0 fail, 0 skipped`** (`8.08s`, live ephemeral Docker `postgres:16-alpine` running as least-privilege `driftguard_writer`: `12/12` ingest + `9/9` gate/rollback/concurrency, containers cleaned up; *Phase 3.2 run*) |
 | `npx driftguard-replay --help` | Pass | Exit `0` (prints usage and exit-code reference; *Phase 1.2 run*) |
@@ -353,16 +402,9 @@ Notable measured test assertions within `npm test`:
 - **Byte-identical JSON replay:** `replay-cli.test.mjs` asserts repeated `--format json` runs on `fixtures/replay/core-cases.json` produce byte-identical output.
 - **Windows symlink skip:** `rejects symlinks on both --fixtures and --out when OS permits creating symlinks` skipped on Windows due to `EPERM` symlink-creation privilege restriction (test runs actively where OS permits symlinks).
 
-> **Verification caveats (through Phase 4.1):**
-> - ESLint and Prettier are not configured yet.
-> - Full browser-driven E2E / Playwright walkthroughs and screenshots have **not** been run yet.
-> - Combined live `next start` + `@driftguard/control-plane` + PostgreSQL run and the Phase 4.2 Python-to-Rust end-to-end demo harness have **not** been run yet.
-> - Live `LISTEN/NOTIFY` collector daemon remains deferred to a future ops phase.
-
-Planned verification gates for upcoming sub-phases per [`docs/roadmap.md`](docs/roadmap.md):
-
-- **Phase 4.1 (Pending Browser E2E):** Browser-driven E2E / Playwright walkthrough & screenshots covering loading, error, and rollback states, plus a combined live `next start` + `@driftguard/control-plane` + PostgreSQL run.
-- **Phase 4.2:** Full fault-injection migration benchmark suite (rounding drift, 500 spike, row mismatch) linked to raw reproducible outputs.
+> **Verification caveats (through Phase 4.2):**
+> - Core `npm test` stands at `244 pass, 0 fail, 1 skip` (Windows `EPERM` symlink test); `orders-rust` negative checks at `34/34`; live `next start` mock-upstream smoke at `29/29 PASS`; and `npm run demo` live E2E exited `0` (`18.3s`, `result: "PASS"`).
+> - Deferred outside v1: Playwright browser-driven UI walkthroughs/screenshots, live `LISTEN/NOTIFY` collector daemon, production SSO/RBAC inside `@driftguard/console`, and ESLint/Prettier tooling.
 
 Every test count, latency figure, parity rate, or drift metric placed in this README maps directly to a reproducible command, fixture, or test output.
 
@@ -382,8 +424,9 @@ Every feature, schema change, proxy rule, dependency, policy change, or architec
 | **[ADR-0006](docs/adr/0006-batched-ingestion-and-correlation-pipeline.md)** | Batched Ingestion & Correlation Pipeline | Accepted | HTTP batch `POST /v1/ingest/correlation` via native ESM NestJS + Express 5 (`bodyParser: false`) + `pg`, SHA-256 Bearer hashes, strict `hasAnyDriftGuardHeader` HMAC-only mode, `403`-before-`404`, chunked `413` TCP FIN half-close, `SAVEPOINT` isolation, first-write-wins + orphan backfill, monotonic `drift_detected`, bounded `429` limiter, TLS 1.2+ requirement, and `ON DELETE RESTRICT` + planned monthly partitioning. |
 | **[ADR-0007](docs/adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)** | Sliding-Window Gate FSM & Rollback Audit Trail | Accepted | Opt-in polling `GateWorkerService` (`intervalMs = 0` default), drift-first priority FSM (hard DB drift rolls back below `min_sample_size`, 2-consecutive-window p99 `HOLD`), 64-bit `pg_advisory_xact_lock`, append-only `cutover_policies`/`gate_evaluations`, atomic `migrations` rollback reset, scope-restricted credentials (`HMAC`: `ingest`/`read` only), bound/redacted overrides (`422` `PASS` over active `ROLLBACK`), `16 KiB` control body cap, and post-commit SSRF-hardened `RollbackWebhookClient`. |
 | **[ADR-0008](docs/adr/0008-operator-console-bff-and-ui-architecture.md)** | Operator Console BFF Proxy & UI Architecture | Accepted | Next.js `16.5.3` App Router same-origin BFF (`@driftguard/console`), per-request CSPRNG CSP nonces via `src/proxy.ts` (zero `'unsafe-eval'` in prod), direct `node:http`/`node:https` upstream transport (`agent: false`, no redirects, `1 MiB`/`16 MiB` caps), in-handler CSRF (`Sec-Fetch-Site` + `Origin` + `X-Console-Action: 1` + `<= 16 KiB`), browser-safe `validation.ts`, single-flight bounded polling (`10s`/`5s` min), and explicit fail-closed confirmations. |
+| **[ADR-0009](docs/adr/0009-e2e-migration-benchmark-and-demo-harness.md)** | End-to-End Migration Benchmark & Demo Harness | Accepted | Standalone Node.js `scripts/demo-e2e.mjs` (`npm run demo` / `make demo`, `shell: false`, CSPRNG ephemeral secrets), stdlib Python baseline + zero-crate hardened Dockerized Rust candidate (`rust:1.86-alpine` → `alpine:3.21`, non-root `USER 10001:10001`), startup-only `ORDERS_FAULT_MODE` allowlist (`ORDERS_HANG_MS <= 10000`), real `hmac-sha256` `db_row_mismatch` correlation, and live `@driftguard/console` + PostgreSQL 16 verification. |
 
-All ADRs planned through Phase 4.1 (`ADR-0001` through `ADR-0008`) are accepted and linked above; Phase 4.2 benchmark decisions will be recorded when implemented per [`docs/roadmap.md`](docs/roadmap.md).
+All roadmap ADRs (`ADR-0001` through `ADR-0009`) are accepted and linked above.
 
 ---
 
@@ -392,6 +435,7 @@ All ADRs planned through Phase 4.1 (`ADR-0001` through `ADR-0008`) are accepted 
 - 🗺️ **[docs/roadmap.md](docs/roadmap.md)** — Complete phase/sub-phase breakdown, expected outcomes, and execution sequence.
 - 📐 **[docs/architecture.md](docs/architecture.md)** — System architecture diagram, storage scoping, indexing, and redaction boundaries.
 - 🔌 **[docs/api-contracts.md](docs/api-contracts.md)** — Complete `POST /v1/ingest/correlation` contract, diff/replay specs, proxy Admin API, auth, limits, redaction markers, and error envelopes.
+- 📊 **[docs/benchmarks/README.md](docs/benchmarks/README.md)** — Phase 4.2 benchmark results, methodology, raw JSON link ([`phase-4.2-e2e-results.json`](docs/benchmarks/phase-4.2-e2e-results.json)), and "Why DriftGuard vs. Alternatives" comparison.
 - 🗄️ **[db/README.md](db/README.md)** — PostgreSQL migration, rollback, seed, and role-separation instructions.
 - 🔀 **[docs/git-workflow.md](docs/git-workflow.md)** — Branching model, Conventional Commits, PR sign-off protocol, and SemVer release tagging.
 - ⚙️ **[docs/runbooks/proxy-deployment-and-tuning.md](docs/runbooks/proxy-deployment-and-tuning.md)** — Operator guide for `driftguard-proxy` CLI flags, env vars, safe production checklist, Admin API, queue/pool tuning, benchmarking, and troubleshooting.
@@ -427,12 +471,12 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 
 ## ⚠️ Current Limitations & Transparency
 
-1. **Operator Console Implemented (Pending Phase 4.2 Demo Harness & Ops Collector):** DriftGuard now implements the PostgreSQL schema, JSON Schema, redactor, validator, HMAC helpers, semantic diff engine, `driftguard-replay` CLI, `@driftguard/proxy` non-blocking shadow/canary reverse proxy (`driftguard-proxy`) with write-path isolation & `IdempotencyGuard`, `@driftguard/emitter`, the opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, `@driftguard/control-plane` (ingestion, correlation, read, health, policy versioning, sliding-window gate FSM, rollback, and override APIs), and `@driftguard/console` (Next.js `16.5.3` Operator Console + hardened BFF). The live `LISTEN/NOTIFY` collector daemon (future ops phase) and Phase 4.2 end-to-end Python-to-Rust demo harness are not built yet.
+1. **All 4 Phases Implemented (Release Tags Pending):** DriftGuard now implements the PostgreSQL schema, JSON Schema, redactor, validator, HMAC helpers, semantic diff engine, `driftguard-replay` CLI, `@driftguard/proxy` non-blocking shadow/canary reverse proxy (`driftguard-proxy`) with write-path isolation & `IdempotencyGuard`, `@driftguard/emitter`, the opt-in `db/hooks/row_fingerprint_emitter.sql` trigger hook, `@driftguard/control-plane` (ingestion, correlation, read, health, policy versioning, sliding-window gate FSM, rollback, and override APIs), `@driftguard/console` (Next.js `16.5.3` Operator Console + hardened BFF), and the Phase 4.2 Python-to-Rust end-to-end demo/benchmark harness (`npm run demo` / `make demo`). Production multi-user SSO/RBAC and the live `LISTEN/NOTIFY` collector daemon remain deferred.
 2. **External TLS 1.2+ Termination:** Both `@driftguard/proxy` and `@driftguard/control-plane` listen on plain HTTP; terminate **TLS 1.2+** (or mTLS) at your outer ingress or load balancer — especially mandatory for control-plane `GET` reads where v1 HMAC signs `Buffer.alloc(0)` without method/path/query binding. Keep the proxy admin port on loopback or a private network.
 3. **Proxy `allowLiveWrites` Immutability & Webhook Scope:** The control-plane rollback webhook (`PUT <origin>/policy`) zeroes `shadowPercent` and `canaryPercent` immediately, but `allowLiveWrites` is immutable on `@driftguard/proxy` and requires a proxy restart/reconfiguration to clear after a live-canary rollback. Residual SSRF risk (DNS rebinding, deprecated IPv4-compat/NAT64 IPv6 literals) should be mitigated with egress firewall rules restricting control-plane outbound access to the proxy admin network.
 4. **PostgreSQL Verification Coverage:** Schema constraints, composite FKs, seeds, role grants (`driftguard_migrator`, `driftguard_writer`, `driftguard_reader`), append-only triggers (`UPDATE`/`DELETE`/`TRUNCATE`), `row_fingerprint_emitter.sql` `PG == JS` parity & no-op guards, control-plane end-to-end ingestion, correlation, read, policy, gate, rollback, and concurrency tests (`21/21` as `driftguard_writer`), and teardown are verified against live ephemeral **`PostgreSQL 16.16` (`postgres:16-alpine`) Docker** (and schema/contract tests also pass on embedded `@electric-sql/pglite` WASM). Multi-replica distributed rate limiting / `IdempotencyGuard` sharing, automated monthly range partitioning/archival, and live `LISTEN/NOTIFY` collector wiring remain pending later phases.
 5. **Linting / Formatting:** ESLint and Prettier are not configured yet.
-6. **Visuals & End-to-End Benchmarks:** The Phase 2.1 fault-injection proxy benchmark and Phase 4.1 live `next start` smoke test (`29/29 PASS`) are published above; browser-driven UI screenshots, demo walkthrough recordings, combined live console + control-plane + PostgreSQL runs, and full Python-vs.-Rust end-to-end drift benchmarks remain pending.
+6. **Visuals & Benchmark Scope:** Proxy fault-injection benchmarks (`npm run benchmark:proxy`), live `next start` smoke tests (`29/29 PASS`), `orders-rust` negative HTTP checks (`34/34`), and the combined Python-to-Rust `npm run demo` run (`18.3s`, `result: "PASS"`) are published above and in [`docs/benchmarks/README.md`](docs/benchmarks/README.md). Playwright browser UI screenshots and distributed multi-host throughput benchmarks remain deferred.
 7. **Repository Object Format:** The GitHub remote uses `sha256` Git object format (local repo matches with `--object-format=sha256`).
 8. **License:** No `LICENSE` file has been added to the repository yet.
 
@@ -452,7 +496,7 @@ Tracked in detail in [`docs/roadmap.md`](docs/roadmap.md) and [`CHANGELOG.md`](C
 - [x] **`v0.3.0` — Phase 3: Control Plane & Gate Engine (NestJS + PostgreSQL)**
   - [x] Sub-Phase 3.1: Batched Ingestion & Correlation Pipeline ([ADR-0006](docs/adr/0006-batched-ingestion-and-correlation-pipeline.md))
   - [x] Sub-Phase 3.2: Sliding-Window Gate FSM & Audit Trail ([ADR-0007](docs/adr/0007-sliding-window-gate-fsm-and-rollback-audit.md))
-- [ ] **`v0.4.0` — Phase 4: Cutover Console & Reproducible Proof (Next.js + Demo)**
+- [ ] **`v0.4.0` — Phase 4: Cutover Console & Reproducible Proof (Next.js + Demo)** *(awaits release merge to `main`)*
   - [x] Sub-Phase 4.1: Operator Console UI ([ADR-0008](docs/adr/0008-operator-console-bff-and-ui-architecture.md))
-  - [ ] Sub-Phase 4.2: End-to-End Migration Benchmark & Release Package
-- [ ] **`v1.0.0` — Release-Ready DriftGuard** — Documented, benchmarked, release-verified milestone.
+  - [x] Sub-Phase 4.2: End-to-End Migration Benchmark & Release Package ([ADR-0009](docs/adr/0009-e2e-migration-benchmark-and-demo-harness.md))
+- [ ] **`v1.0.0` — Release-Ready DriftGuard** — Documented, benchmarked, release-verified milestone *(awaits release approval)*.

@@ -1,0 +1,123 @@
+{
+  "schemaVersion": "1.0.0",
+  "benchmark": "phase-4.2-e2e-migration",
+  "executedAt": "2027-01-01T08:29:39.543Z",
+  "completedAt": "2027-01-01T08:29:57.858Z",
+  "environment": {
+    "nodeVersion": "v24.4.1",
+    "platform": "win32",
+    "arch": "x64",
+    "postgresImage": "postgres:16-alpine",
+    "candidateRuntime": "orders-rust (Docker alpine:3.21, non-root)",
+    "baselineRuntime": "orders-python (stdlib HTTP server)"
+  },
+  "scenarios": {
+    "healthy_parity": {
+      "faultMode": "healthy",
+      "requestsSent": 25,
+      "baselineErrors": 0,
+      "shadowIsolatedWrites": 10,
+      "sinkFlushed": 25,
+      "sinkDropped": 0,
+      "gateDecision": "PASS",
+      "parityRate": 1,
+      "errorRateDelta": 0,
+      "dbDriftCount": 0,
+      "migrationStatus": "shadow",
+      "baselineLatencyMs": {
+        "min": 3.29,
+        "p50": 4.92,
+        "p95": 11.82,
+        "p99": 20.81,
+        "max": 20.81
+      }
+    },
+    "rounding_drift": {
+      "faultMode": "rounding_drift",
+      "requestsSent": 20,
+      "baselineErrors": 0,
+      "sinkFlushed": 20,
+      "sinkDropped": 0,
+      "gateDecision": "ROLLBACK",
+      "parityRate": 0,
+      "errorRateDelta": 0,
+      "dbDriftCount": 0,
+      "migrationStatus": "rolled_back",
+      "webhookStatus": "succeeded",
+      "proxyPolicyAfterRollback": {
+        "shadowPercent": 0,
+        "canaryPercent": 0
+      }
+    },
+    "http_500_spike": {
+      "faultMode": "http_500_spike",
+      "requestsSent": 20,
+      "baselineErrors": 0,
+      "sinkFlushed": 20,
+      "sinkDropped": 0,
+      "gateDecision": "ROLLBACK",
+      "parityRate": 0,
+      "errorRateDelta": 1,
+      "dbDriftCount": 0,
+      "migrationStatus": "rolled_back",
+      "webhookStatus": "succeeded",
+      "proxyPolicyAfterRollback": {
+        "shadowPercent": 0,
+        "canaryPercent": 0
+      }
+    },
+    "db_row_mismatch": {
+      "faultMode": "db_row_mismatch",
+      "requestsSent": 5,
+      "httpRequestsSent": 5,
+      "correlatedDbMutationTraces": 1,
+      "sinkFlushed": 5,
+      "sinkDropped": 0,
+      "minSampleSizePolicy": 20,
+      "evaluatedSampleCount": 6,
+      "httpParityRate": 1,
+      "baselineErrors": 0,
+      "fingerprintAlgorithm": "hmac-sha256",
+      "baselineCandidateFingerprintsMatch": false,
+      "dbDriftCount": 1,
+      "gateDecision": "ROLLBACK",
+      "migrationStatus": "rolled_back",
+      "webhookStatus": "succeeded",
+      "proxyPolicyAfterRollback": {
+        "shadowPercent": 0,
+        "canaryPercent": 0
+      }
+    },
+    "candidate_hang": {
+      "faultMode": "candidate_hang",
+      "candidateHangMs": 2000,
+      "candidateTimeoutMs": 200,
+      "requestsSent": 30,
+      "concurrency": 5,
+      "baselineErrors": 0,
+      "baselineLatencyMs": {
+        "min": 9.99,
+        "p50": 11.4,
+        "p95": 13.54,
+        "p99": 14.35,
+        "max": 14.35
+      },
+      "candidateTimedOut": 30,
+      "candidateFailed": 0,
+      "shadowDroppedNewest": 0,
+      "shadowDroppedConcurrency": 0,
+      "sinkFlushed": 30,
+      "sinkDropped": 0
+    }
+  },
+  "consoleVerification": {
+    "homeStatus": 200,
+    "uniqueNonceCsp": true,
+    "healthStatus": 200,
+    "migrationsCount": 5,
+    "roundingDriftTraceCount": 20,
+    "dbDriftRollbackVisible": true,
+    "missingCsrfRollbackStatus": 403
+  },
+  "result": "PASS"
+}

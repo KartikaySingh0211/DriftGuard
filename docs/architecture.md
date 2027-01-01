@@ -8,7 +8,7 @@
                         |  Splits | Diffs | Drift | Gates   |
                         +-----------------+-----------------+
                                           ^
-                                          | REST / SSE
+                                          | REST (HTTP Polling)
                         +-----------------v-----------------+
                         |      NestJS Control Plane         |
                         |  Ingest | Correlator | Gate FSM   |
@@ -150,4 +150,14 @@ Implemented in [`apps/console/`](../apps/console/package.json) using **Next.js `
 - **In-handler CSRF & body bounds:** Every mutating `POST` route verifies `Sec-Fetch-Site`, exact `Origin` (`DRIFTGUARD_CONSOLE_ORIGIN`, `https:` enforced for non-loopback hosts), `X-Console-Action: 1`, `Content-Type: application/json`, omitted/`identity` `Content-Encoding`, and streamed body size `<= 16,384` bytes strictly before UUID/body validation (`403` before bad-UUID `400`).
 - **Bounded polling & destructive-action UX:** Overview uses native React hooks with single-flight `inFlightRef`, `AbortController` cleanup, `10s` default polling (`5s` min), visibility pause (`document.hidden`), automatic stop on `401`/`403`, and clamped `Retry-After` backoff on `429`. Destructive actions require typed `ROLLBACK` confirmation with explicit atomic side-effect list, fail-closed `PASS` disabling when `status === 'rolled_back'` / latest `ROLLBACK` / `gateFetchFailed`, append-only policy disclaimer, and secondary confirmation for `allowLiveWrites`.
 - **Deployment trust boundary:** Single-operator self-hosted tier with no built-in user login or RBAC. If exposed beyond loopback (`127.0.0.1`), `@driftguard/console` **MUST** sit behind **TLS 1.2+** and an identity/network access gateway (OIDC reverse proxy, VPN, or mTLS ingress). `DRIFTGUARD_CONSOLE_TRUST_PROXY` is intentionally not used.
+
+## End-to-End Verification & Demo Harness (`examples/`, `scripts/demo-e2e.mjs`)
+
+DriftGuard Phase 4, Sub-Phase 4.2 adds a standalone end-to-end verification harness ([`scripts/demo-e2e.mjs`](../scripts/demo-e2e.mjs), invoked via `npm run demo` or `make demo`; see [ADR-0009](adr/0009-e2e-migration-benchmark-and-demo-harness.md) and [`docs/benchmarks/README.md`](benchmarks/README.md)) that exercises all runtime layers together over loopback (`127.0.0.1`):
+
+- **Synthetic service fixtures (non-production only):**
+  - **Baseline (`examples/orders-python/server.py`):** Stdlib-only Python HTTP/1.1 service serving deterministic FNV-1a synthetic orders (`GET /healthz`, `GET /v1/orders/:id`, `POST /v1/orders`) with zero PII and zero mutable state.
+  - **Candidate (`examples/orders-rust/`):** Zero-crate Rust HTTP/1.1 service compiled in a multi-stage Docker image (`rust:1.86-alpine` → `alpine:3.21`, non-root `USER 10001:10001`). Launched per scenario with `--rm`, `-p 127.0.0.1:<port>:8082`, `--security-opt=no-new-privileges:true`, `--cap-drop=ALL`, `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=16m`, `--memory=256m`, `--cpus=1`, and `--pids-limit=128`. Startup-only `ORDERS_FAULT_MODE` allowlist selects `healthy`, `rounding_drift`, `http_500_spike`, `db_row_mismatch`, or `candidate_hang` (bounded `ORDERS_HANG_MS <= 10000`).
+- **Full-stack integration flow:** Provisions an ephemeral `postgres:16-alpine` container, applies `0001_initial_schema.sql`, runs `@driftguard/control-plane` strictly as least-privilege `driftguard_writer`, wires `@driftguard/proxy` with ephemeral CSPRNG HMAC keys and post-commit rollback webhook pointing at the proxy's loopback Admin API, drives all 5 fault scenarios (including real `hmac-sha256` `computeRowFingerprint` divergence for `db_row_mismatch`), verifies live production `@driftguard/console` (`next start`) against the control plane and PostgreSQL (unique nonce CSP, `/api/health`, `/api/migrations`, redacted drift traces, `ROLLBACK` visibility, and `403` CSRF rejection), writes sanitized results to [`docs/benchmarks/phase-4.2-e2e-results.json`](benchmarks/phase-4.2-e2e-results.json), and tears down every child process and container cleanly via `try/finally` plus `SIGINT`/`SIGTERM` handlers.
+- **Strict fixture isolation:** No core package imports `examples/` or `scripts/demo-e2e.mjs`. `examples/orders-*` are synthetic benchmark fixtures only and must not be used as production service templates; inside its container, `orders-rust` defaults `ORDERS_HOST` to `0.0.0.0`, so published ports must always bind to `127.0.0.1`.
 
