@@ -13,9 +13,10 @@
     }
   },
   "bin": {
-    "driftguard-collector": "./dist/cli.js"
+    "driftguard-collector": "./bin/driftguard-collector.mjs"
   },
   "files": [
+    "bin",
     "dist"
   ],
   "scripts": {

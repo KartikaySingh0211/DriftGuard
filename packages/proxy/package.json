@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "driftguard-proxy": "./dist/cli.js"
+    "driftguard-proxy": "./bin/driftguard-proxy.mjs"
   },
   "exports": {
     ".": {
@@ -16,6 +16,7 @@
     }
   },
   "files": [
+    "bin",
     "dist",
     "scripts"
   ],
