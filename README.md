@@ -2,7 +2,7 @@
 
 **DriftGuard** is a self-hostable control plane and verification layer for **phased, zero-downtime language and runtime migrations** (for example, migrating services or hot paths from Python or Node.js to Rust). Instead of relying solely on aggregate HTTP metrics or ad-hoc SQL checks, it correlates mirrored request/response pairs with database mutation fingerprints on a shared `trace_key`, computes deterministic semantic diffs, and evaluates sliding-window `PASS`, `HOLD`, and `ROLLBACK` cutover gates with immutable audit logs.
 
-[![Status](https://img.shields.io/badge/Status-v1.0.0%20%28Release--Ready%29-brightgreen)](docs/roadmap.md)
+[![Status](https://img.shields.io/badge/Status-v1.1.0%20%28Collector%20Released%29-brightgreen)](docs/roadmap.md)
 [![Console](https://img.shields.io/badge/%40driftguard%2Fconsole-Next.js%2016%20%2B%20BFF-000000?logo=next.js&logoColor=white)](apps/console/package.json)
 [![Control Plane](https://img.shields.io/badge/%40driftguard%2Fcontrol--plane-NestJS%20%2B%20PostgreSQL-E0234E?logo=nestjs&logoColor=white)](apps/control-plane/src/index.ts)
 [![Contracts](https://img.shields.io/badge/%40driftguard%2Fcontracts-TypeScript%20%28Zero%20Runtime%20Deps%29-3178C6?logo=typescript&logoColor=white)](packages/contracts/src/index.ts)
@@ -20,7 +20,7 @@
 ---
 
 > [!NOTE]
-> **Project Status (`v1.0.0` Tagged on `main`; `@driftguard/collector` on `develop`):** The latest tagged release on `main` is **`v1.0.0`** (Phases 1–4 across 6 workspaces: `@driftguard/contracts`, `@driftguard/emitter`, `@driftguard/diff`, `@driftguard/proxy`, `@driftguard/control-plane`, `@driftguard/console`, end-to-end Python-to-Rust demo harness `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI). On `develop` (**unreleased**), DriftGuard also includes the **7th workspace `@driftguard/collector`** (`driftguard-collector` live PostgreSQL `LISTEN/NOTIFY` daemon), optional `orphanMutations` support on `POST /v1/ingest/correlation`, and [`db/migrations/0002_mutation_event_idempotency.sql`](db/migrations/0002_mutation_event_idempotency.sql) (see [ADR-0012](docs/adr/0012-listen-notify-collector.md)). Deferred post-`v1.0.0`: Playwright browser UI screenshots and production SSO/RBAC.
+> **Project Status (`v1.1.0` — Live `LISTEN/NOTIFY` Collector Released):** DriftGuard includes Phases 1–4 plus the **7th workspace `@driftguard/collector`** (`driftguard-collector` live PostgreSQL `LISTEN/NOTIFY` daemon), optional `orphanMutations` support on `POST /v1/ingest/correlation`, and [`db/migrations/0002_mutation_event_idempotency.sql`](db/migrations/0002_mutation_event_idempotency.sql) (see [ADR-0012](docs/adr/0012-listen-notify-collector.md)), alongside the end-to-end Python-to-Rust demo harness `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI. Deferred post-`v1.1.0`: Playwright browser UI screenshots and production SSO/RBAC.
 
 ---
 
@@ -379,7 +379,7 @@ Live console verification in the same run: `homeStatus: 200`, `uniqueNonceCsp: t
 
 ## 🧪 Testing & Verification
 
-> **Current `develop` verified outputs (includes `@driftguard/collector`; unreleased since `v1.0.0`):**
+> **Current `v1.1.0` verified outputs (includes `@driftguard/collector`):**
 > - `npm run format:check`: exit `0`
 > - `npm run lint`: exit `0` (`0` errors, `0` warnings)
 > - `npm run build` & `npm run typecheck`: exit `0` across all **7 workspaces** (`contracts`, `emitter`, `diff`, `proxy`, `collector`, `control-plane`, `console`)
@@ -506,7 +506,7 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 
 ## ⚠️ Current Limitations & Transparency
 
-1. **`v1.0.0` Released (`@driftguard/collector` on `develop`):** The latest tagged release on `main` is `v1.0.0`, shipping the PostgreSQL schema, JSON Schema, redactor, validator, HMAC helpers, semantic diff engine, `driftguard-replay` CLI, `@driftguard/proxy`, `@driftguard/emitter`, `db/hooks/row_fingerprint_emitter.sql`, `@driftguard/control-plane`, `@driftguard/console`, `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI. The live PostgreSQL `LISTEN/NOTIFY` collector daemon (`@driftguard/collector`) is merged on `develop` (unreleased; non-durable `LISTEN/NOTIFY` gap semantics apply — see [ADR-0012](docs/adr/0012-listen-notify-collector.md)). Production multi-user SSO/RBAC remains a post-`v1.0.0` follow-up.
+1. **`v1.1.0` Released (Includes `@driftguard/collector`):** Ships the PostgreSQL schema (`0001` + `0002`), JSON Schema, redactor, validator, HMAC helpers, semantic diff engine, `driftguard-replay` CLI, `@driftguard/proxy`, `@driftguard/emitter`, `db/hooks/row_fingerprint_emitter.sql`, `@driftguard/collector` (non-durable `LISTEN/NOTIFY` gap semantics apply — see [ADR-0012](docs/adr/0012-listen-notify-collector.md)), `@driftguard/control-plane`, `@driftguard/console`, `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI. Production multi-user SSO/RBAC remains a future follow-up.
 2. **External TLS 1.2+ Termination:** Both `@driftguard/proxy` and `@driftguard/control-plane` listen on plain HTTP; terminate **TLS 1.2+** (or mTLS) at your outer ingress or load balancer — especially mandatory for control-plane `GET` reads where v1 HMAC signs `Buffer.alloc(0)` without method/path/query binding. Keep the proxy admin port on loopback or a private network.
 3. **Proxy `allowLiveWrites` Immutability & Webhook Scope:** The control-plane rollback webhook (`PUT <origin>/policy`) zeroes `shadowPercent` and `canaryPercent` immediately, but `allowLiveWrites` is immutable on `@driftguard/proxy` and requires a proxy restart/reconfiguration to clear after a live-canary rollback. Residual SSRF risk (DNS rebinding, deprecated IPv4-compat/NAT64 IPv6 literals) should be mitigated with egress firewall rules restricting control-plane outbound access to the proxy admin network.
 4. **PostgreSQL Verification Coverage:** Schema constraints, composite FKs, seeds, role grants (`driftguard_migrator`, `driftguard_writer`, `driftguard_reader`), append-only triggers (`UPDATE`/`DELETE`/`TRUNCATE`), `row_fingerprint_emitter.sql` `PG == JS` parity & no-op guards, control-plane end-to-end tests (`21/21` as `driftguard_writer`), collector live `LISTEN/NOTIFY` + reconnect tests (`6/6`), and teardown are verified against live ephemeral **`PostgreSQL 16.16` (`postgres:16-alpine`) Docker** (and schema/contract tests also pass on embedded `@electric-sql/pglite` WASM). Multi-replica distributed rate limiting / `IdempotencyGuard` sharing, automated monthly range partitioning/archival, `DELETE` trigger integration tests, and dual-DB collector PG16 integration tests remain pending later work.

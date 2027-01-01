@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*(Merged on `develop`; latest tagged release on `main` remains `v1.0.0`.)*
+## [1.1.0] - 2027-01-01
+
+Adds the live PostgreSQL `LISTEN/NOTIFY` collector daemon (`@driftguard/collector`), additive idempotency migration `0002_mutation_event_idempotency.sql`, and backwards-compatible `orphanMutations` support on `POST /v1/ingest/correlation` ([`ADR-0012`](./docs/adr/0012-listen-notify-collector.md)).
 
 ### Added
 - **PostgreSQL `LISTEN/NOTIFY` Collector Daemon (`@driftguard/collector`, CLI `driftguard-collector`):**
@@ -170,3 +172,4 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 - **`v0.3.0`** *(released 2027-01-01)* — Phase 3 complete: Control Plane & Gate Engine.
 - **`v0.4.0`** *(released 2027-01-01)* — Phase 4 complete: Cutover Console & Demo Benchmark.
 - **`v1.0.0`** *(released 2027-01-01)* — Release-ready, documented, linted, CI-verified DriftGuard.
+- **`v1.1.0`** *(released 2027-01-01)* — Live PostgreSQL `LISTEN/NOTIFY` collector daemon (`@driftguard/collector`), `0002_mutation_event_idempotency.sql`, and `orphanMutations` ingestion (`ADR-0012`).
