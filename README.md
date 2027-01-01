@@ -20,7 +20,7 @@
 ---
 
 > [!NOTE]
-> **Project Status (`v1.1.0` — Live `LISTEN/NOTIFY` Collector Released):** DriftGuard includes Phases 1–4 plus the **7th workspace `@driftguard/collector`** (`driftguard-collector` live PostgreSQL `LISTEN/NOTIFY` daemon), optional `orphanMutations` support on `POST /v1/ingest/correlation`, and [`db/migrations/0002_mutation_event_idempotency.sql`](db/migrations/0002_mutation_event_idempotency.sql) (see [ADR-0012](docs/adr/0012-listen-notify-collector.md)), alongside the end-to-end Python-to-Rust demo harness `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI. Deferred post-`v1.1.0`: Playwright browser UI screenshots and production SSO/RBAC.
+> **Project Status (`v1.1.0` — Live `LISTEN/NOTIFY` Collector Released):** DriftGuard includes Phases 1–4 plus the **7th workspace `@driftguard/collector`** (`driftguard-collector` live PostgreSQL `LISTEN/NOTIFY` daemon), optional `orphanMutations` support on `POST /v1/ingest/correlation`, and [`db/migrations/0002_mutation_event_idempotency.sql`](db/migrations/0002_mutation_event_idempotency.sql) (see [ADR-0012](docs/adr/0012-listen-notify-collector.md)), alongside the end-to-end Python-to-Rust demo harness `scripts/demo-e2e.mjs`, MIT `LICENSE`, ESLint/Prettier, and GitHub Actions CI. Deferred post-`v1.1.0`: production SSO/RBAC.
 
 ---
 
@@ -377,6 +377,27 @@ Live console verification in the same run: `homeStatus: 200`, `uniqueNonceCsp: t
 
 ---
 
+## 📸 Operator Console Screenshots
+
+Captured via headless Chromium (Playwright) against the live `@driftguard/console` (`next start`), `@driftguard/control-plane`, and ephemeral `postgres:16-alpine` (`0001` + `0002` migrations, least-privilege `driftguard_writer`):
+
+### Healthy Shadow Run (`PASS`)
+100% semantic parity across 25 matched traces (`GET` + isolated `POST`), zero database drift, and active `100%` shadow split:
+
+![DriftGuard Console — Healthy PASS state](docs/assets/screenshots/console-healthy-pass.png)
+
+### DB Mutation Drift Auto-Rollback (`ROLLBACK`)
+Drift-first gating overrides `100%` HTTP parity below `min_sample_size = 20`: a single row-fingerprint mismatch (`1` drift across `2` mutation events) triggers an immediate atomic `ROLLBACK`, resetting traffic splits to `Baseline 100%`:
+
+![DriftGuard Console — DB Row Mismatch ROLLBACK state](docs/assets/screenshots/console-drift-rollback.png)
+
+### Correlated `trace_key` Semantic Diff & Row Fingerprint Inspector
+Side-by-side redacted JSON payloads (`total: 199.99` vs. `200`), structured diff summary (`$.total` `value_mismatch`, `$.dbMutations[1]` `db_drift`), and correlated `INSERT public.orders` `sha256:...` mutation fingerprints:
+
+![DriftGuard Console — Correlated trace_key diff and DB mutation fingerprints](docs/assets/screenshots/console-trace-diff.png)
+
+---
+
 ## 🧪 Testing & Verification
 
 > **Current `v1.1.0` verified outputs (includes `@driftguard/collector`):**
@@ -511,7 +532,7 @@ All contributions follow [`docs/git-workflow.md`](docs/git-workflow.md):
 3. **Proxy `allowLiveWrites` Immutability & Webhook Scope:** The control-plane rollback webhook (`PUT <origin>/policy`) zeroes `shadowPercent` and `canaryPercent` immediately, but `allowLiveWrites` is immutable on `@driftguard/proxy` and requires a proxy restart/reconfiguration to clear after a live-canary rollback. Residual SSRF risk (DNS rebinding, deprecated IPv4-compat/NAT64 IPv6 literals) should be mitigated with egress firewall rules restricting control-plane outbound access to the proxy admin network.
 4. **PostgreSQL Verification Coverage:** Schema constraints, composite FKs, seeds, role grants (`driftguard_migrator`, `driftguard_writer`, `driftguard_reader`), append-only triggers (`UPDATE`/`DELETE`/`TRUNCATE`), `row_fingerprint_emitter.sql` `PG == JS` parity & no-op guards, control-plane end-to-end tests (`21/21` as `driftguard_writer`), collector live `LISTEN/NOTIFY` + reconnect tests (`6/6`), and teardown are verified against live ephemeral **`PostgreSQL 16.16` (`postgres:16-alpine`) Docker** (and schema/contract tests also pass on embedded `@electric-sql/pglite` WASM). Multi-replica distributed rate limiting / `IdempotencyGuard` sharing, automated monthly range partitioning/archival, `DELETE` trigger integration tests, and dual-DB collector PG16 integration tests remain pending later work.
 5. **Linting / Formatting:** Enforced repo-wide via root ESLint (`eslint.config.mjs`) and Prettier (`.prettierrc.json`) — run `npm run lint` and `npm run format:check`.
-6. **Visuals & Benchmark Scope:** Proxy fault-injection benchmarks (`npm run benchmark:proxy`), live `next start` smoke tests (`29/29 PASS`), `orders-rust` negative HTTP checks (`34/34`), and the combined Python-to-Rust `npm run demo` run (`18.3s`, `result: "PASS"`) are published above and in [`docs/benchmarks/README.md`](docs/benchmarks/README.md). Playwright browser UI screenshots and distributed multi-host throughput benchmarks remain deferred.
+6. **Visuals & Benchmark Scope:** Live `@driftguard/console` Playwright screenshots (above), proxy fault-injection benchmarks (`npm run benchmark:proxy`), live `next start` smoke tests (`29/29 PASS`), `orders-rust` negative HTTP checks (`34/34`), and the combined Python-to-Rust `npm run demo` run (`18.3s`, `result: "PASS"`) are published above and in [`docs/benchmarks/README.md`](docs/benchmarks/README.md). Distributed multi-host throughput benchmarks remain deferred.
 7. **Repository Object Format:** The GitHub remote uses `sha256` Git object format (local repo matches with `--object-format=sha256`).
 8. **License:** Licensed under the [MIT License](LICENSE).
 
