@@ -1,6 +1,6 @@
 # DriftGuard API Contracts
 
-> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`), Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`), and Phase 3.2 policy, sliding-window gate FSM, rollback, and override endpoints (`GET/POST /v1/migrations/:id/policies`, `GET /v1/migrations/:id/gates`, `POST /v1/migrations/:id/gates/evaluate`, `POST /v1/migrations/:id/rollback`, `POST /v1/migrations/:id/gates/override`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md) and [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)). The live `LISTEN/NOTIFY` collector daemon, Next.js operator console (Phase 4.1), and end-to-end demo harness (Phase 4.2) remain **planned**.
+> **Implementation status:** The schemas, redaction rules, payload validators, and HMAC-SHA256 verification helpers for `POST /v1/ingest/correlation` are implemented in [`@driftguard/contracts`](../packages/contracts/src/index.ts) and mirrored in [`db/migrations/0001_initial_schema.sql`](../db/migrations/0001_initial_schema.sql). The deterministic semantic diff engine and `driftguard-replay` CLI are implemented in [`@driftguard/diff`](../packages/diff/src/index.ts). The non-blocking shadow proxy, write-path isolation / idempotency guard, and separate Admin API listener (`GET /healthz`, `GET /metrics`, `GET /policy`, `PUT /policy`) are implemented in [`@driftguard/proxy`](../packages/proxy/src/index.ts). The privacy-safe row fingerprint computer, mutation correlator, and bounded emitter are implemented in [`@driftguard/emitter`](../packages/emitter/src/index.ts) alongside the opt-in PostgreSQL trigger hook [`db/hooks/row_fingerprint_emitter.sql`](../db/hooks/row_fingerprint_emitter.sql). The NestJS control-plane ingestion server (`POST /v1/ingest/correlation`), Phase 3.1 read/health endpoints (`GET /v1/healthz`, `GET /v1/migrations`, `GET /v1/migrations/:id`, `GET /v1/migrations/:id/traces`, `GET /v1/migrations/:id/traces/:traceKey/mutations`, `GET /v1/migrations/:id/drift-summary`), and Phase 3.2 policy, sliding-window gate FSM, rollback, and override endpoints (`GET/POST /v1/migrations/:id/policies`, `GET /v1/migrations/:id/gates`, `POST /v1/migrations/:id/gates/evaluate`, `POST /v1/migrations/:id/rollback`, `POST /v1/migrations/:id/gates/override`) are implemented in [`@driftguard/control-plane`](../apps/control-plane/src/index.ts) (see [ADR-0006](adr/0006-batched-ingestion-and-correlation-pipeline.md) and [ADR-0007](adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)). The Next.js 16 Operator Console & hardened same-origin BFF (Phase 4.1) are implemented in [`@driftguard/console`](../apps/console/package.json) (see [ADR-0008](adr/0008-operator-console-bff-and-ui-architecture.md)). The live `LISTEN/NOTIFY` collector daemon and Phase 4.2 end-to-end Python-to-Rust demo harness remain **planned**.
 
 Machine-readable JSON Schema (Draft 2020-12): [`packages/contracts/schemas/ingest-correlation.schema.json`](../packages/contracts/schemas/ingest-correlation.schema.json)
 
@@ -601,7 +601,54 @@ Triggered **strictly after** PostgreSQL commits a `ROLLBACK` evaluation (automat
 
 ---
 
+## Operator Console BFF API (`@driftguard/console`, Phase 4.1)
+
+Implemented as 11 dynamic Next.js `16.5.3` App Router route handler files under [`apps/console/src/app/api/`](../apps/console/src/app/api/) backed by the direct `node:http` / `node:https` upstream transport [`apps/console/src/lib/upstream-transport.ts`](../apps/console/src/lib/upstream-transport.ts) (see [ADR-0008](adr/0008-operator-console-bff-and-ui-architecture.md)).
+
+### Routes & Upstream Mapping
+
+| BFF Route | Upstream Control-Plane Route | Query / Body Guards | Upstream Response Cap |
+| :--- | :--- | :--- | :--- |
+| `GET /api/health` | `GET /v1/healthz` (unauthenticated) | Empty query allowlist | `1 MiB` (preserves `503 { "status": "degraded" }`) |
+| `GET /api/migrations` | `GET /v1/migrations` | `limit` (`1..100`), `offset` (`0..100000`) | `1 MiB` |
+| `GET /api/migrations/:id` | `GET /v1/migrations/:id` | UUID `:id`, empty query | `1 MiB` |
+| `GET /api/migrations/:id/drift-summary` | `GET /v1/migrations/:id/drift-summary` | UUID `:id`, empty query | `1 MiB` |
+| `GET /api/migrations/:id/traces` | `GET /v1/migrations/:id/traces` | UUID `:id`, `limit`, `offset`, `parityStatus`, `driftDetected`, `routePattern` | `16 MiB` |
+| `GET /api/migrations/:id/traces/:traceKey/mutations` | `GET /v1/migrations/:id/traces/:traceKey/mutations` | UUID `:id`, `TRACE_KEY_PATTERN` `:traceKey`, empty query | `1 MiB` |
+| `GET /api/migrations/:id/policies` | `GET /v1/migrations/:id/policies` | UUID `:id`, `limit`, `offset` | `1 MiB` |
+| `POST /api/migrations/:id/policies` | `POST /v1/migrations/:id/policies` | In-handler CSRF + UUID `:id` + empty query + `<= 16,384` B JSON (all 10 policy fields) | `1 MiB` |
+| `GET /api/migrations/:id/gates` | `GET /v1/migrations/:id/gates` | UUID `:id`, `limit`, `offset` | `1 MiB` |
+| `POST /api/migrations/:id/gates/evaluate` | `POST /v1/migrations/:id/gates/evaluate` | In-handler CSRF + UUID `:id` + empty query + `<= 16,384` B JSON (`windowStart?`, `windowEnd?`) | `1 MiB` |
+| `POST /api/migrations/:id/rollback` | `POST /v1/migrations/:id/rollback` | In-handler CSRF + UUID `:id` + empty query + `<= 16,384` B JSON (`reason`, `label?`) | `1 MiB` |
+| `POST /api/migrations/:id/gates/override` | `POST /v1/migrations/:id/gates/override` | In-handler CSRF + UUID `:id` + empty query + `<= 16,384` B JSON (`decision`, `reason`, `label?`) | `1 MiB` |
+
+*(Note: `GET/POST /api/migrations/:id/policies` live in one `route.ts` file, totaling 11 route files and 12 HTTP operations.)*
+
+- **Explicitly excluded routes (return `404`):** `POST /v1/ingest/correlation` (`/api/ingest/correlation`) and proxy Admin `/policy` (`/api/policy`) are **never** proxied by `@driftguard/console`.
+- **In-handler CSRF & framing requirements (all 4 mutating `POST` routes, checked strictly before UUID/body validation):**
+  - `Sec-Fetch-Site`: omitted, `same-origin`, or `none` (otherwise `403 FORBIDDEN`).
+  - `Origin`: required, exact match against `DRIFTGUARD_CONSOLE_ORIGIN` (otherwise `403 FORBIDDEN`).
+  - `X-Console-Action`: required, exact value `1` (otherwise `403 FORBIDDEN`).
+  - `Content-Type`: single `application/json` (optional parameters like `; charset=utf-8` allowed; otherwise `415 UNSUPPORTED_MEDIA_TYPE`).
+  - `Content-Encoding`: omitted or single `identity` (otherwise `415 UNSUPPORTED_MEDIA_TYPE`).
+  - Request body: streamed cap `<= 16,384` bytes (`413 PAYLOAD_TOO_LARGE`), fatal UTF-8 decode, strict JSON, prototype-pollution and NUL/lone-surrogate rejection (`400`).
+- **Response headers & transport invariants:** Every `/api/**` response sets `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cache-Control: no-store`, and sanitized `X-Request-Id`. Outbound upstream requests send **only** `Accept`, `X-Request-Id`, `Connection: close`, `Authorization: Bearer <token>` (except `/v1/healthz`), and `Content-Type`/`Content-Length` on `POST` — zero `Cookie` or `X-DriftGuard-*` forwarding, zero CORS headers, zero redirects (`3xx` → `502 UPSTREAM_ERROR`), zero retries, and sanitized `Retry-After` forwarding (`<= 3,600` s) on `429 RATE_LIMITED`.
+- **Additional BFF-originated safe error codes:** `UPSTREAM_ERROR` (`502`), `UPSTREAM_TIMEOUT` (`504`), and `CONFIG_ERROR` (`503`). Upstream `4xx`/`5xx` bodies pass through **only** when matching the strict `SafeErrorEnvelope` shape.
+
+### Console Server-Only Environment Variables
+
+| Environment Variable | Default | Allowed Range / Rules |
+| :--- | :--- | :--- |
+| `DRIFTGUARD_CONTROL_PLANE_URL` | Required | Valid `http://` or `https://` **origin** URL (no userinfo, path, query, or fragment; port `1..65535`). Blocks cloud metadata hosts/IPs, link-local (`169.254.0.0/16`, `fe80::/10`), unspecified (`0.0.0.0/8`, `::`), numeric obfuscated hosts, and IPv4-mapped IPv6 (`::ffff:0:0/96`). Non-loopback hosts **must** use `https:`. |
+| `DRIFTGUARD_CONTROL_PLANE_TOKEN` | Required | `16..512` characters, no whitespace or C0/C1 control chars. Loaded strictly server-side; never prefixed with `NEXT_PUBLIC_`. |
+| `DRIFTGUARD_CONSOLE_ORIGIN` | `http://127.0.0.1:3000,http://localhost:3000` | Comma-separated exact `http://` or `https://` origin(s) for CSRF `Origin` checks. Non-loopback hosts **must** use `https:`. |
+| `DRIFTGUARD_CONTROL_PLANE_TIMEOUT_MS` | `8000` | Integer `1000..30000` ms. |
+
+> **Explicit omission:** `DRIFTGUARD_CONSOLE_TRUST_PROXY` is **not** used or read by `@driftguard/console` (the console performs no IP-based auth or rate limiting).
+
+---
+
 ## Remaining Planned Components
 
 - **Live `LISTEN/NOTIFY` collector daemon** — Planned for a future ops phase (must bind `runtimeSide` to the authenticated PostgreSQL connection source rather than trusting the `driftguard.runtime_side` GUC alone).
-- **Operator Console UI** — Planned for Phase 4.1 (Next.js App Router).
+- **End-to-end Python-to-Rust demo harness** — Planned for Phase 4.2.

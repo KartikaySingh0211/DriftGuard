@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Sub-Phase 4.1 — Operator Console UI (`@driftguard/console`):**
+  - Added [`apps/console/`](./apps/console/) built with Next.js `16.5.3` (App Router, Turbopack), React `19.2.9`, Tailwind CSS `4.3.5`, and `@tailwindcss/postcss` `4.3.5` (upgraded from Next.js `15.5.31` to resolve bundled `postcss` advisories; `npm audit --omit=dev` reports `0` vulnerabilities).
+  - Implemented 11 server-only BFF route files under `apps/console/src/app/api/**` (`GET /api/health`, `GET /api/migrations`, `GET /api/migrations/:id`, `GET /api/migrations/:id/drift-summary`, `GET /api/migrations/:id/traces`, `GET /api/migrations/:id/traces/:traceKey/mutations`, `GET/POST /api/migrations/:id/policies`, `GET /api/migrations/:id/gates`, `POST /api/migrations/:id/gates/evaluate`, `POST /api/migrations/:id/rollback`, `POST /api/migrations/:id/gates/override`), explicitly excluding `POST /v1/ingest/correlation` and proxy Admin `/policy`.
+  - Implemented hardened direct `node:http` / `node:https` upstream client [`apps/console/src/lib/upstream-transport.ts`](./apps/console/src/lib/upstream-transport.ts) (`agent: false`, zero redirects, zero retries, hard timeout `1,000..30,000` ms, strict header allowlist, `1 MiB` / `16 MiB` response caps, `res.complete && !truncated`, `SafeErrorEnvelope` pass-through) and lazy fail-closed config loader (`503 CONFIG_ERROR` on invalid/missing env vars).
+  - Added per-request CSPRNG CSP nonces and baseline security headers in [`apps/console/src/proxy.ts`](./apps/console/src/proxy.ts) (`script-src 'self' 'nonce-...' 'strict-dynamic'`, zero `'unsafe-eval'` in production, `default-src 'none'` on `/api/**`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store`, `poweredByHeader: false`).
+  - Added in-handler CSRF protection on all 4 mutating `POST` routes (`Sec-Fetch-Site`, exact `Origin` matching `DRIFTGUARD_CONSOLE_ORIGIN` enforcing `https:` for non-loopback hosts, `X-Console-Action: 1`, `Content-Type: application/json`, omitted/`identity` `Content-Encoding`, `<= 16,384` B streamed body cap) ordered strictly before UUID/body checks (`403` before `400`).
+  - Built browser-safe validation module [`apps/console/src/lib/validation.ts`](./apps/console/src/lib/validation.ts) (standalone [`tsconfig.lib.json`](./apps/console/tsconfig.lib.json)), single-flight bounded polling (`10s` default, `5s` min, pauses when `document.hidden`, halts on `401`/`403`, honors `Retry-After` on `429`, `AbortController` cleanup), and explicit operator confirmation dialogs (`ROLLBACK` typed confirmation with atomic side-effect list, `PASS` override disabled on `rolled_back`/`ROLLBACK`/`gateFetchFailed`, append-only policy disclaimer + secondary `allowLiveWrites` confirm, reserved `"auto-gate"` rejection).
+  - Added test suites `test/security-and-validation.test.mjs` and `test/bundle-check.test.mjs` (`24/24` passing, including `.next/static/` secret-isolation checks), bringing workspace `npm test` to `244 pass, 0 fail, 1 skip`, plus a `29/29 PASS` live `next start` mock-upstream smoke test.
+  - Added ADR documenting BFF, polling, Next.js `16.5.3` CSP nonce, direct transport, CSRF, validation packaging, confirmations, trade-offs, and rollback in [`docs/adr/0008-operator-console-bff-and-ui-architecture.md`](./docs/adr/0008-operator-console-bff-and-ui-architecture.md).
+
+### Changed
+- Updated root `package.json` `build` and `typecheck` scripts to cover all 6 workspaces (`contracts` → `emitter` → `diff` → `proxy` → `control-plane` → `console`).
+- Updated [`docs/api-contracts.md`](./docs/api-contracts.md), [`docs/architecture.md`](./docs/architecture.md), [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md), and [`README.md`](./README.md) with `@driftguard/console` BFF routes, env vars, security boundaries, runbook troubleshooting, verified outputs (`244 pass, 0 fail, 1 skip`; `29/29` live smoke test), ADR-0008, and checked-off Sub-Phase 4.1.
+
 ## [0.3.0] - 2027-01-01
 
 Phase 3 release — **Control Plane & Gate Engine** (Sub-Phases 3.1 & 3.2).

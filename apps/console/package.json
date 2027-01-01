@@ -1,0 +1,30 @@
+{
+  "name": "@driftguard/console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Next.js operator console UI and fail-closed BFF for DriftGuard.",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "build:lib": "tsc -p tsconfig.lib.json && node -e \"import('node:fs').then(f=>f.writeFileSync('dist/package.json',JSON.stringify({type:'commonjs'})))\"",
+    "build": "npm run build:lib && next build",
+    "start": "next start --hostname 127.0.0.1 --port 3000",
+    "typecheck": "next typegen && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.lib.json --noEmit",
+    "test": "npm run build:lib && node --test test/security-and-validation.test.mjs test/bundle-check.test.mjs"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "next": "16.5.3",
+    "postcss": "^8.5.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "server-only": "0.0.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.8.3"
+  }
+}
