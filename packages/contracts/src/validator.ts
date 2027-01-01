@@ -1272,10 +1272,23 @@ export function computeHmacSignature(
   return `v1=${hmac.digest("hex")}`;
 }
 
+function hasAnyDriftGuardHeader(headers: HeaderMap): boolean {
+  for (const key of Object.keys(headers)) {
+    if (
+      key.toLowerCase().startsWith("x-driftguard-") &&
+      headers[key] !== undefined
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Determine authentication mode with strict precedence:
- * if ANY DriftGuard HMAC header is present, HMAC mode is selected exclusively
- * (never falls through to Bearer auth on incomplete or invalid HMAC headers).
+ * if ANY `x-driftguard-*` header is present (case-insensitive), HMAC mode is
+ * selected exclusively (never falls through to Bearer auth on typos,
+ * incomplete, or invalid HMAC headers).
  */
 export function parseAuthMode(headers: HeaderMap): AuthModeResult {
   const keyId = getHeaderCaseInsensitive(headers, AUTH_HEADERS.KEY_ID);
@@ -1283,7 +1296,10 @@ export function parseAuthMode(headers: HeaderMap): AuthModeResult {
   const signature = getHeaderCaseInsensitive(headers, AUTH_HEADERS.SIGNATURE);
 
   const anyHmacHeaderPresent =
-    keyId.present || timestamp.present || signature.present;
+    keyId.present ||
+    timestamp.present ||
+    signature.present ||
+    hasAnyDriftGuardHeader(headers);
 
   if (anyHmacHeaderPresent) {
     if (keyId.ambiguous || timestamp.ambiguous || signature.ambiguous) {
