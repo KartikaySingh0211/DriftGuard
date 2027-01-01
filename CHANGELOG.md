@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Phase 4 release — **Cutover Console & Reproducible Proof** (Sub-Phases 4.1 & 4.2).
+
 ### Added
 - **Sub-Phase 4.2 — End-to-End Migration Benchmark & Release Package:**
   - Added synthetic benchmark fixtures (non-production only): stdlib Python baseline [`examples/orders-python/server.py`](./examples/orders-python/server.py) and zero-crate multi-stage Dockerized Rust candidate [`examples/orders-rust/`](./examples/orders-rust/) (`rust:1.86-alpine` → `alpine:3.21`, non-root `USER 10001:10001`, startup-only `ORDERS_FAULT_MODE` allowlist, bounded `ORDERS_HANG_MS <= 10000`, `34/34` negative HTTP checks).
@@ -27,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Added `"demo": "node scripts/demo-e2e.mjs"` to root `package.json`.
 - Fixed `REST / SSE` diagram labels in [`README.md`](./README.md) and [`docs/architecture.md`](./docs/architecture.md) to `REST (HTTP Polling)` matching [ADR-0008](./docs/adr/0008-operator-console-bff-and-ui-architecture.md).
-- Updated [`README.md`](./README.md), [`docs/architecture.md`](./docs/architecture.md), and [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md) with Phase 4.2 demo harness instructions, verified benchmark summary, "Why DriftGuard vs. Alternatives", ADR-0009, rollback-drill pointer, deferred-items transparency, and checked-off Sub-Phase 4.2 (release tag `v0.4.0` remains pending merge to `main`).
+- Updated [`README.md`](./README.md), [`docs/architecture.md`](./docs/architecture.md), and [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md) with Phase 4.2 demo harness instructions, verified benchmark summary, "Why DriftGuard vs. Alternatives", ADR-0009, rollback-drill pointer, deferred-items transparency, and checked-off Sub-Phase 4.2.
 - Updated root `package.json` `build` and `typecheck` scripts to cover all 6 workspaces (`contracts` → `emitter` → `diff` → `proxy` → `control-plane` → `console`).
 - Updated [`docs/api-contracts.md`](./docs/api-contracts.md), [`docs/architecture.md`](./docs/architecture.md), [`docs/runbooks/rollback-and-drift.md`](./docs/runbooks/rollback-and-drift.md), and [`README.md`](./README.md) with `@driftguard/console` BFF routes, env vars, security boundaries, runbook troubleshooting, verified outputs (`244 pass, 0 fail, 1 skip`; `29/29` live smoke test), ADR-0008, and checked-off Sub-Phase 4.1.
 
@@ -131,5 +135,5 @@ Phase 1 release — **Contracts, Schema & Replay Harness** (Sub-Phases 1.1 & 1.2
 - **`v0.1.0`** *(released 2026-12-31)* — Phase 1 complete: Contracts, Schema & Replay Harness.
 - **`v0.2.0`** *(released 2027-01-01)* — Phase 2 complete: Shadow Proxy & Side-Effect Guard.
 - **`v0.3.0`** *(released 2027-01-01)* — Phase 3 complete: Control Plane & Gate Engine.
-- **`v0.4.0`** — Phase 4 complete: Cutover Console & Demo Benchmark.
+- **`v0.4.0`** *(released 2027-01-01)* — Phase 4 complete: Cutover Console & Demo Benchmark.
 - **`v1.0.0`** — Release-ready, documented, benchmarked DriftGuard.
