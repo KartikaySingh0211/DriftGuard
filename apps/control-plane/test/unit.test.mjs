@@ -41,9 +41,7 @@ const VALID_DB_URL = "postgresql://driftguard_writer:secret_db_pw@127.0.0.1:5432
 const VALID_HMAC_KEY_ID = "dg_ingest_key_a";
 const VALID_HMAC_SECRET = "super-secret-hmac-value-for-unit-tests-only";
 const VALID_BEARER_PLAINTEXT = "dg_bearer_unit_test_token_value_123456";
-const VALID_BEARER_HASH = createHash("sha256")
-  .update(VALID_BEARER_PLAINTEXT, "utf8")
-  .digest("hex");
+const VALID_BEARER_HASH = createHash("sha256").update(VALID_BEARER_PLAINTEXT, "utf8").digest("hex");
 const VALID_TRACE_KEY = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 function baseConfigInput(overrides = {}) {
@@ -67,7 +65,10 @@ function assertHttpError(fn, expectedStatus, expectedCode) {
   } catch (err) {
     caught = err;
   }
-  assert.ok(caught instanceof ControlPlaneHttpError, `Expected ControlPlaneHttpError, got ${String(caught)}`);
+  assert.ok(
+    caught instanceof ControlPlaneHttpError,
+    `Expected ControlPlaneHttpError, got ${String(caught)}`,
+  );
   assert.equal(caught.httpStatus, expectedStatus);
   assert.equal(caught.errorCode, expectedCode);
   return caught;
@@ -186,7 +187,12 @@ describe("config.ts — fail-closed configuration validation", () => {
 
   it("rejects plaintext Bearer tokens and uppercase SHA-256 digests without echoing values", () => {
     const upperHash = VALID_BEARER_HASH.toUpperCase();
-    for (const badHash of [VALID_BEARER_PLAINTEXT, upperHash, "deadbeef", `${VALID_BEARER_HASH}0`]) {
+    for (const badHash of [
+      VALID_BEARER_PLAINTEXT,
+      upperHash,
+      "deadbeef",
+      `${VALID_BEARER_HASH}0`,
+    ]) {
       assert.throws(
         () =>
           loadControlPlaneConfig({
@@ -213,9 +219,7 @@ describe("config.ts — fail-closed configuration validation", () => {
       () =>
         loadControlPlaneConfig(
           baseConfigInput({
-            hmacKeys: [
-              { keyId: VALID_HMAC_KEY_ID, secret: VALID_HMAC_SECRET, migrationIds: [] },
-            ],
+            hmacKeys: [{ keyId: VALID_HMAC_KEY_ID, secret: VALID_HMAC_SECRET, migrationIds: [] }],
           }),
         ),
       ControlPlaneConfigError,
@@ -537,10 +541,7 @@ describe("config.ts — fail-closed configuration validation", () => {
       "valid_token_prefix\r\nrest",
     ]) {
       assert.throws(
-        () =>
-          loadControlPlaneConfig(
-            baseConfigInput({ proxyAdminToken: badToken }),
-          ),
+        () => loadControlPlaneConfig(baseConfigInput({ proxyAdminToken: badToken })),
         (err) => {
           assert.ok(err instanceof ControlPlaneConfigError);
           assert.equal(err.message.includes(badToken), false);
@@ -551,9 +552,18 @@ describe("config.ts — fail-closed configuration validation", () => {
   });
 
   it("validates gateEvalIntervalMs bounds (0 or 10000..300000)", () => {
-    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 0 })).gateEvalIntervalMs, 0);
-    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 10_000 })).gateEvalIntervalMs, 10_000);
-    assert.equal(loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 300_000 })).gateEvalIntervalMs, 300_000);
+    assert.equal(
+      loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 0 })).gateEvalIntervalMs,
+      0,
+    );
+    assert.equal(
+      loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 10_000 })).gateEvalIntervalMs,
+      10_000,
+    );
+    assert.equal(
+      loadControlPlaneConfig(baseConfigInput({ gateEvalIntervalMs: 300_000 })).gateEvalIntervalMs,
+      300_000,
+    );
 
     for (const bad of [-1, 1, 9_999, 300_001, 10_000.5]) {
       assert.throws(
@@ -595,16 +605,8 @@ describe("http-utils.ts — raw header, pre-parse, UTF-8, query, and identifier 
 
   it("buildRawHeaderMap rejects odd length, control chars, and prototype-pollution keys", () => {
     assertHttpError(() => buildRawHeaderMap(["Content-Type"]), 400, "INVALID_PAYLOAD");
-    assertHttpError(
-      () => buildRawHeaderMap(["X-Bad\r\nName", "val"]),
-      400,
-      "INVALID_PAYLOAD",
-    );
-    assertHttpError(
-      () => buildRawHeaderMap(["X-Valid", "bad\u0000value"]),
-      400,
-      "INVALID_PAYLOAD",
-    );
+    assertHttpError(() => buildRawHeaderMap(["X-Bad\r\nName", "val"]), 400, "INVALID_PAYLOAD");
+    assertHttpError(() => buildRawHeaderMap(["X-Valid", "bad\u0000value"]), 400, "INVALID_PAYLOAD");
     for (const protoKey of ["__proto__", "constructor", "prototype"]) {
       assertHttpError(
         () => buildRawHeaderMap([protoKey, "val"]),
@@ -642,7 +644,12 @@ describe("http-utils.ts — raw header, pre-parse, UTF-8, query, and identifier 
     assertHttpError(
       () =>
         validatePreParseHeaders(
-          buildRawHeaderMap(["Content-Type", "application/json", "content-type", "application/json"]),
+          buildRawHeaderMap([
+            "Content-Type",
+            "application/json",
+            "content-type",
+            "application/json",
+          ]),
           "r3",
         ),
       415,
@@ -727,12 +734,7 @@ describe("http-utils.ts — raw header, pre-parse, UTF-8, query, and identifier 
     assertHttpError(
       () =>
         validatePreParseHeaders(
-          buildRawHeaderMap([
-            "Content-Type",
-            "application/json",
-            "Transfer-Encoding",
-            "gzip",
-          ]),
+          buildRawHeaderMap(["Content-Type", "application/json", "Transfer-Encoding", "gzip"]),
           "r-te-bad",
         ),
       400,
@@ -753,16 +755,8 @@ describe("http-utils.ts — raw header, pre-parse, UTF-8, query, and identifier 
 
   it("decodeUtf8Strict accepts valid UTF-8 and rejects invalid byte sequences with 400", () => {
     assert.equal(decodeUtf8Strict(Buffer.from("hello 世界", "utf8")), "hello 世界");
-    assertHttpError(
-      () => decodeUtf8Strict(Buffer.from([0xc0, 0xaf])),
-      400,
-      "INVALID_PAYLOAD",
-    );
-    assertHttpError(
-      () => decodeUtf8Strict(Buffer.from([0xff, 0xfe])),
-      400,
-      "INVALID_PAYLOAD",
-    );
+    assertHttpError(() => decodeUtf8Strict(Buffer.from([0xc0, 0xaf])), 400, "INVALID_PAYLOAD");
+    assertHttpError(() => decodeUtf8Strict(Buffer.from([0xff, 0xfe])), 400, "INVALID_PAYLOAD");
   });
 
   it("rejectNullBytesAndLoneSurrogates catches NUL bytes and lone UTF-16 surrogates", () => {
@@ -968,9 +962,18 @@ describe("rate-limiter.ts — bounded fixed-window limiter", () => {
   });
 
   it("throws RangeError on invalid constructor options", () => {
-    assert.throws(() => new BoundedRateLimiter({ maxPerWindow: 0, windowMs: 1000, maxKeys: 1 }), RangeError);
-    assert.throws(() => new BoundedRateLimiter({ maxPerWindow: 1, windowMs: 0, maxKeys: 1 }), RangeError);
-    assert.throws(() => new BoundedRateLimiter({ maxPerWindow: 1, windowMs: 1000, maxKeys: 0 }), RangeError);
+    assert.throws(
+      () => new BoundedRateLimiter({ maxPerWindow: 0, windowMs: 1000, maxKeys: 1 }),
+      RangeError,
+    );
+    assert.throws(
+      () => new BoundedRateLimiter({ maxPerWindow: 1, windowMs: 0, maxKeys: 1 }),
+      RangeError,
+    );
+    assert.throws(
+      () => new BoundedRateLimiter({ maxPerWindow: 1, windowMs: 1000, maxKeys: 0 }),
+      RangeError,
+    );
   });
 });
 
@@ -978,9 +981,7 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
   const revokedHmacId = "dg_ingest_revoked";
   const revokedHmacSecret = "revoked-hmac-secret-value-for-tests";
   const revokedBearerPlain = "dg_revoked_bearer_token_value_999999";
-  const revokedBearerHash = createHash("sha256")
-    .update(revokedBearerPlain, "utf8")
-    .digest("hex");
+  const revokedBearerHash = createHash("sha256").update(revokedBearerPlain, "utf8").digest("hex");
 
   const config = loadControlPlaneConfig({
     databaseUrl: VALID_DB_URL,
@@ -1033,10 +1034,7 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
       scopes: ["ingest", "read"],
     });
 
-    const bearerHeaders = buildRawHeaderMap([
-      "Authorization",
-      `Bearer ${VALID_BEARER_PLAINTEXT}`,
-    ]);
+    const bearerHeaders = buildRawHeaderMap(["Authorization", `Bearer ${VALID_BEARER_PLAINTEXT}`]);
     const bearerPrincipal = auth.authenticate(
       bearerHeaders,
       rawBody,
@@ -1079,14 +1077,17 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
   });
 
   it("rejects query-string tokens, cookie tokens, duplicate Authorization headers, and revoked keys", () => {
-    const validBearer = buildRawHeaderMap([
-      "Authorization",
-      `Bearer ${VALID_BEARER_PLAINTEXT}`,
-    ]);
+    const validBearer = buildRawHeaderMap(["Authorization", `Bearer ${VALID_BEARER_PLAINTEXT}`]);
 
     // Query token
     assertHttpError(
-      () => auth.authenticate(validBearer, rawBody, `/v1/migrations?token=${VALID_BEARER_PLAINTEXT}`, "r-q"),
+      () =>
+        auth.authenticate(
+          validBearer,
+          rawBody,
+          `/v1/migrations?token=${VALID_BEARER_PLAINTEXT}`,
+          "r-q",
+        ),
       401,
       "UNAUTHORIZED",
     );
@@ -1158,7 +1159,10 @@ describe("auth.service.ts — strict precedence, SHA-256 Bearer, and scope check
     }
 
     assert.equal(auth.bindActor(hmacPrincipal), VALID_HMAC_KEY_ID);
-    assert.equal(auth.bindActor(hmacPrincipal, "oncall-alice"), `${VALID_HMAC_KEY_ID} (oncall-alice)`);
+    assert.equal(
+      auth.bindActor(hmacPrincipal, "oncall-alice"),
+      `${VALID_HMAC_KEY_ID} (oncall-alice)`,
+    );
     assertHttpError(() => auth.bindActor(hmacPrincipal, "auto-gate"), 400, "INVALID_PAYLOAD");
     assertHttpError(() => auth.bindActor(hmacPrincipal, "AUTO-GATE"), 400, "INVALID_PAYLOAD");
     assertHttpError(() => auth.bindActor(hmacPrincipal, "auto\x00-gate"), 400, "INVALID_PAYLOAD");
@@ -1247,7 +1251,11 @@ describe("database.service.ts — health probe timeout & rejection safety", () =
       await new Promise((r) => setTimeout(r, 30));
 
       assert.equal(unhandledCount, 0);
-      assert.ok(logs.some((e) => e.event === "db_health_probe_timeout" || e.event === "db_health_probe_failed"));
+      assert.ok(
+        logs.some(
+          (e) => e.event === "db_health_probe_timeout" || e.event === "db_health_probe_failed",
+        ),
+      );
     } finally {
       process.off("unhandledRejection", onUnhandled);
       await db.onModuleDestroy();

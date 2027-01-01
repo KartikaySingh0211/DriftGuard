@@ -20,16 +20,10 @@ const SECURITY_HEADERS: readonly (readonly [string, string])[] = [
   ["Referrer-Policy", "no-referrer"],
   ["Permissions-Policy", "camera=(), microphone=(), geolocation=()"],
   ["Cache-Control", "no-store"],
-  [
-    "Content-Security-Policy",
-    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-  ],
+  ["Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"],
 ];
 
-export function applyApiSecurityHeaders(
-  res: NextResponse,
-  requestId: string,
-): NextResponse {
+export function applyApiSecurityHeaders(res: NextResponse, requestId: string): NextResponse {
   for (const [key, value] of SECURITY_HEADERS) {
     res.headers.set(key, value);
   }
@@ -44,10 +38,7 @@ export function jsonErrorResponse(
   requestId: string,
   retryAfterSeconds?: string,
 ): NextResponse<SafeErrorEnvelope> {
-  const res = NextResponse.json<SafeErrorEnvelope>(
-    { errorCode, message, requestId },
-    { status },
-  );
+  const res = NextResponse.json<SafeErrorEnvelope>({ errorCode, message, requestId }, { status });
   if (retryAfterSeconds !== undefined) {
     res.headers.set("Retry-After", retryAfterSeconds);
   }

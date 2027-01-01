@@ -69,12 +69,13 @@ describe("Ingestion validator & content-type/size checks", () => {
   });
 
   it("validateContentTypeAndSize enforces media type and payload byte limits", () => {
+    assert.equal(validateContentTypeAndSize("application/json", 128, "req-1").ok, true);
     assert.equal(
-      validateContentTypeAndSize("application/json", 128, "req-1").ok,
-      true,
-    );
-    assert.equal(
-      validateContentTypeAndSize("application/json; charset=utf-8", MAX_INGEST_PAYLOAD_BYTES, "req-2").ok,
+      validateContentTypeAndSize(
+        "application/json; charset=utf-8",
+        MAX_INGEST_PAYLOAD_BYTES,
+        "req-2",
+      ).ok,
       true,
     );
     assert.equal(
@@ -137,10 +138,7 @@ describe("Ingestion validator & content-type/size checks", () => {
   it("rejects unknown properties (additionalProperties: false) at every object level", () => {
     const cases = [
       ["envelope", makeMinimalBatch({ extraSecret: "DO_NOT_ECHO_1" })],
-      [
-        "trace",
-        makeMinimalBatch({ traces: [makeMinimalTrace({ rawUrl: "DO_NOT_ECHO_2" })] }),
-      ],
+      ["trace", makeMinimalBatch({ traces: [makeMinimalTrace({ rawUrl: "DO_NOT_ECHO_2" })] })],
       [
         "side",
         makeMinimalBatch({
@@ -183,10 +181,7 @@ describe("Ingestion validator & content-type/size checks", () => {
 
   it("rejects invalid UUID, traceKey, tableName, routePattern, policy violations, forbidden header, and oversized body", () => {
     // Invalid UUID
-    assert.equal(
-      validateIngestionBatch(makeMinimalBatch({ migrationId: "not-a-uuid" })).ok,
-      false,
-    );
+    assert.equal(validateIngestionBatch(makeMinimalBatch({ migrationId: "not-a-uuid" })).ok, false);
 
     // Invalid traceKey (too short / forbidden char)
     assert.equal(
@@ -197,7 +192,9 @@ describe("Ingestion validator & content-type/size checks", () => {
     );
     assert.equal(
       validateIngestionBatch(
-        makeMinimalBatch({ traces: [makeMinimalTrace({ traceKey: "00-invalid key with spaces-01" })] }),
+        makeMinimalBatch({
+          traces: [makeMinimalTrace({ traceKey: "00-invalid key with spaces-01" })],
+        }),
       ).ok,
       false,
     );
@@ -233,7 +230,11 @@ describe("Ingestion validator & content-type/size checks", () => {
       const res = validateIngestionBatch(
         makeMinimalBatch({ traces: [makeMinimalTrace({ routePattern: badRoute })] }),
       );
-      assert.equal(res.ok, false, `Expected routePattern rejection for ${JSON.stringify(badRoute)}`);
+      assert.equal(
+        res.ok,
+        false,
+        `Expected routePattern rejection for ${JSON.stringify(badRoute)}`,
+      );
       assert.equal(JSON.stringify(res.error).includes("SECRET_"), false);
     }
 
@@ -352,7 +353,13 @@ describe("HMAC-SHA256 authentication & strict auth-mode precedence", () => {
   const NOW = 1_800_000_000;
   const RAW_BODY = JSON.stringify({ hello: "world" });
 
-  function signedHeaders(overrides = {}, ts = NOW, secret = SECRET, body = RAW_BODY, keyId = KEY_ID) {
+  function signedHeaders(
+    overrides = {},
+    ts = NOW,
+    secret = SECRET,
+    body = RAW_BODY,
+    keyId = KEY_ID,
+  ) {
     const sig = computeHmacSignature(secret, String(ts), keyId, body);
     return {
       "X-DriftGuard-Key-Id": keyId,
@@ -429,12 +436,7 @@ describe("HMAC-SHA256 authentication & strict auth-mode precedence", () => {
 
     // Malformed / uppercase signature
     const validSig = computeHmacSignature(SECRET, String(NOW), KEY_ID, RAW_BODY);
-    const badSigs = [
-      validSig.toUpperCase(),
-      `v2=${validSig.slice(3)}`,
-      "v1=short",
-      "not-a-sig",
-    ];
+    const badSigs = [validSig.toUpperCase(), `v2=${validSig.slice(3)}`, "v1=short", "not-a-sig"];
     for (const sig of badSigs) {
       const res = verifyHmacHeaders(
         signedHeaders({ "X-DriftGuard-Signature": sig }),
@@ -493,11 +495,7 @@ describe("HMAC-SHA256 authentication & strict auth-mode precedence", () => {
     assert.equal(verifyBad.httpStatus, 401);
 
     // Arbitrary / typoed X-DriftGuard-* header + valid Bearer must select HMAC mode, NEVER Bearer.
-    for (const typoHeader of [
-      "X-DriftGuard-Sig",
-      "x-driftguard-sig",
-      "X-DRIFTGUARD-TYPO-HEADER",
-    ]) {
+    for (const typoHeader of ["X-DriftGuard-Sig", "x-driftguard-sig", "X-DRIFTGUARD-TYPO-HEADER"]) {
       const typoHeaders = {
         ...bearer,
         [typoHeader]: "v1=" + "a".repeat(64),

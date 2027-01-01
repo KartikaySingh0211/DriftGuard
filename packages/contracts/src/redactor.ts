@@ -46,14 +46,12 @@ import type {
 const AUTH_SCHEME_PATTERN = /(?<![A-Za-z0-9])(?:Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{4,}/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const AWS_KEY_PATTERN = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
-const GITHUB_TOKEN_PATTERN =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g;
+const GITHUB_TOKEN_PATTERN = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g;
 const STRIPE_KEY_PATTERN = /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g;
 const SLACK_TOKEN_PATTERN = /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g;
 const OPENAI_KEY_PATTERN = /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g;
 const GOOGLE_API_KEY_PATTERN = /\bAIza[0-9A-Za-z_-]{35}\b/g;
-const EMAIL_PATTERN =
-  /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
+const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
 
 // Candidate payment card sequences (13–19 digits with optional single space/hyphen separators).
@@ -61,8 +59,7 @@ const SSN_PATTERN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const CARD_CANDIDATE_PATTERN = /(?<![A-Za-z0-9_-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9_-])/g;
 
 // Bounded phone patterns with strict boundaries to avoid UUIDs, trace keys, and ISO timestamps.
-const PHONE_E164_COMPACT_PATTERN =
-  /(?<![A-Za-z0-9._:/-])\+[1-9]\d{7,14}(?![A-Za-z0-9._:/-])/g;
+const PHONE_E164_COMPACT_PATTERN = /(?<![A-Za-z0-9._:/-])\+[1-9]\d{7,14}(?![A-Za-z0-9._:/-])/g;
 const PHONE_FORMATTED_PATTERN =
   /(?<![A-Za-z0-9._:/-])(?:\+[1-9]\d{0,2}[ .-])?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![A-Za-z0-9._:/-])/g;
 
@@ -81,9 +78,7 @@ function createEmptyCategoryCounts(): RedactionCategoryCounts {
   return counts;
 }
 
-function cloneCategoryCounts(
-  source: RedactionCategoryCounts,
-): RedactionCategoryCounts {
+function cloneCategoryCounts(source: RedactionCategoryCounts): RedactionCategoryCounts {
   const copy = Object.create(null) as RedactionCategoryCounts;
   for (const category of REDACTION_CATEGORIES) {
     copy[category] = source[category];
@@ -229,23 +224,14 @@ function redactPemPrivateKeys(
       output += input.slice(cursor);
       break;
     }
-    const headerEndIdx = input.indexOf(
-      PEM_DASH_DELIMITER,
-      beginIdx + PEM_BEGIN_PREFIX.length,
-    );
+    const headerEndIdx = input.indexOf(PEM_DASH_DELIMITER, beginIdx + PEM_BEGIN_PREFIX.length);
     if (headerEndIdx === -1) {
       output += input.slice(cursor);
       break;
     }
     const headerCloseEnd = headerEndIdx + PEM_DASH_DELIMITER.length;
-    const label = input.slice(
-      beginIdx + PEM_BEGIN_PREFIX.length,
-      headerCloseEnd,
-    );
-    if (
-      !label.endsWith(PEM_PRIVATE_KEY_SUFFIX) &&
-      !label.endsWith(PEM_PGP_PRIVATE_KEY_SUFFIX)
-    ) {
+    const label = input.slice(beginIdx + PEM_BEGIN_PREFIX.length, headerCloseEnd);
+    if (!label.endsWith(PEM_PRIVATE_KEY_SUFFIX) && !label.endsWith(PEM_PGP_PRIVATE_KEY_SUFFIX)) {
       output += input.slice(cursor, headerCloseEnd);
       cursor = headerCloseEnd;
       continue;
@@ -413,13 +399,7 @@ function redactStringInternal(
   total += auth.count;
 
   // 4. JWTs
-  const jwt = replaceWithCount(
-    current,
-    JWT_PATTERN,
-    REDACTION_MARKERS.JWT,
-    "jwt",
-    counts,
-  );
+  const jwt = replaceWithCount(current, JWT_PATTERN, REDACTION_MARKERS.JWT, "jwt", counts);
   current = jwt.value;
   total += jwt.count;
 
@@ -444,13 +424,7 @@ function redactStringInternal(
   }
 
   // 6. Emails
-  const email = replaceWithCount(
-    current,
-    EMAIL_PATTERN,
-    REDACTION_MARKERS.EMAIL,
-    "email",
-    counts,
-  );
+  const email = replaceWithCount(current, EMAIL_PATTERN, REDACTION_MARKERS.EMAIL, "email", counts);
   current = email.value;
   total += email.count;
 
@@ -467,13 +441,7 @@ function redactStringInternal(
   total += cardCount;
 
   // 8. SSNs (runs before phone scrubber)
-  const ssn = replaceWithCount(
-    current,
-    SSN_PATTERN,
-    REDACTION_MARKERS.SSN,
-    "ssn",
-    counts,
-  );
+  const ssn = replaceWithCount(current, SSN_PATTERN, REDACTION_MARKERS.SSN, "ssn", counts);
   current = ssn.value;
   total += ssn.count;
 
@@ -606,10 +574,8 @@ export function scrubQueryString(query: unknown): RedactStringResult {
 
       const keyScrub = redactStringInternal(decodedKey, counts);
       redactedCount += keyScrub.count;
-      const sensitiveKey =
-        isSensitiveQueryParam(decodedKey) || isSensitiveQueryParam(rawKey);
-      const safeKey =
-        keyScrub.count > 0 ? REDACTION_MARKERS.QUERY_PARAM : rawKey;
+      const sensitiveKey = isSensitiveQueryParam(decodedKey) || isSensitiveQueryParam(rawKey);
+      const safeKey = keyScrub.count > 0 ? REDACTION_MARKERS.QUERY_PARAM : rawKey;
 
       if (sensitiveKey) {
         safePairs.push(`${safeKey}=${REDACTION_MARKERS.QUERY_PARAM}`);
@@ -942,10 +908,7 @@ function redactNode(value: unknown, depth: number, ctx: RedactContext): JsonValu
  * Always fails closed: oversized values become `"[REDACTED:OVERSIZED]"` and unexpected
  * errors become `"[REDACTED:ERROR]"` with `redactionApplied: true`.
  */
-export function redactJsonValue(
-  input: unknown,
-  options?: RedactJsonOptions,
-): RedactJsonResult {
+export function redactJsonValue(input: unknown, options?: RedactJsonOptions): RedactJsonResult {
   const counts = createEmptyCategoryCounts();
   try {
     const maxBytes = options?.maxBytes ?? MAX_BODY_PREVIEW_BYTES;

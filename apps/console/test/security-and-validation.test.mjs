@@ -44,13 +44,10 @@ describe("SSRF & env config validation", () => {
       ok: true,
       origin: "http://[::1]:4000",
     });
-    assert.deepEqual(
-      validateControlPlaneOrigin("https://cp.internal.example:8443"),
-      {
-        ok: true,
-        origin: "https://cp.internal.example:8443",
-      },
-    );
+    assert.deepEqual(validateControlPlaneOrigin("https://cp.internal.example:8443"), {
+      ok: true,
+      origin: "https://cp.internal.example:8443",
+    });
   });
 
   it("rejects non-loopback http, paths, queries, userinfo, metadata, link-local, unspecified, and IPv4-mapped IPv6", () => {
@@ -156,33 +153,15 @@ describe("CSRF verification", () => {
 
   it("accepts valid same-origin JSON request", () => {
     assert.equal(verifyMutatingRequestCsrf(base).ok, true);
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, secFetchSite: null }).ok,
-      true,
-    );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, secFetchSite: "none" }).ok,
-      true,
-    );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, contentEncoding: "identity" }).ok,
-      true,
-    );
+    assert.equal(verifyMutatingRequestCsrf({ ...base, secFetchSite: null }).ok, true);
+    assert.equal(verifyMutatingRequestCsrf({ ...base, secFetchSite: "none" }).ok, true);
+    assert.equal(verifyMutatingRequestCsrf({ ...base, contentEncoding: "identity" }).ok, true);
   });
 
   it("rejects cross-site, bad origin, missing action header, and bad media type/encoding", () => {
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, secFetchSite: "cross-site" }).ok,
-      false,
-    );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, origin: null }).ok,
-      false,
-    );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, origin: "http://evil.example" }).ok,
-      false,
-    );
+    assert.equal(verifyMutatingRequestCsrf({ ...base, secFetchSite: "cross-site" }).ok, false);
+    assert.equal(verifyMutatingRequestCsrf({ ...base, origin: null }).ok, false);
+    assert.equal(verifyMutatingRequestCsrf({ ...base, origin: "http://evil.example" }).ok, false);
     assert.equal(
       verifyMutatingRequestCsrf({
         ...base,
@@ -190,14 +169,8 @@ describe("CSRF verification", () => {
       }).ok,
       false,
     );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, consoleAction: null }).ok,
-      false,
-    );
-    assert.equal(
-      verifyMutatingRequestCsrf({ ...base, consoleAction: "true" }).ok,
-      false,
-    );
+    assert.equal(verifyMutatingRequestCsrf({ ...base, consoleAction: null }).ok, false);
+    assert.equal(verifyMutatingRequestCsrf({ ...base, consoleAction: "true" }).ok, false);
 
     const badCt = verifyMutatingRequestCsrf({
       ...base,
@@ -246,58 +219,28 @@ describe("Params, URL builder, and JSON safety", () => {
       ),
     );
     assert.equal(ok.ok, true);
+    assert.equal(parseAllowlistedSearchParams(new URLSearchParams("foo=bar"), new Set()).ok, false);
     assert.equal(
-      parseAllowlistedSearchParams(new URLSearchParams("foo=bar"), new Set()).ok,
+      parseAllowlistedSearchParams(new URLSearchParams("__proto__=1"), new Set(["limit"])).ok,
       false,
     );
     assert.equal(
-      parseAllowlistedSearchParams(
-        new URLSearchParams("__proto__=1"),
-        new Set(["limit"]),
-      ).ok,
+      parseAllowlistedSearchParams(new URLSearchParams("limit[0]=1"), new Set(["limit"])).ok,
       false,
     );
     assert.equal(
-      parseAllowlistedSearchParams(
-        new URLSearchParams("limit[0]=1"),
-        new Set(["limit"]),
-      ).ok,
+      parseAllowlistedSearchParams(new URLSearchParams("limit=1&limit=2"), new Set(["limit"])).ok,
       false,
     );
-    assert.equal(
-      parseAllowlistedSearchParams(
-        new URLSearchParams("limit=1&limit=2"),
-        new Set(["limit"]),
-      ).ok,
-      false,
-    );
-    assert.equal(
-      parsePaginationParams(new Map([["limit", "101"]])).ok,
-      false,
-    );
-    assert.equal(
-      parsePaginationParams(new Map([["offset", "100001"]])).ok,
-      false,
-    );
-    assert.equal(
-      parseTraceListQuery(new URLSearchParams("routePattern=/orders?x=1")).ok,
-      false,
-    );
+    assert.equal(parsePaginationParams(new Map([["limit", "101"]])).ok, false);
+    assert.equal(parsePaginationParams(new Map([["offset", "100001"]])).ok, false);
+    assert.equal(parseTraceListQuery(new URLSearchParams("routePattern=/orders?x=1")).ok, false);
   });
 
   it("rejects origin escape attempts in buildUpstreamUrl", () => {
-    assert.equal(
-      buildUpstreamUrl("http://127.0.0.1:4000", "/v1/migrations").ok,
-      true,
-    );
-    assert.equal(
-      buildUpstreamUrl("http://127.0.0.1:4000", "//evil.example/steal").ok,
-      false,
-    );
-    assert.equal(
-      buildUpstreamUrl("http://127.0.0.1:4000", "relative").ok,
-      false,
-    );
+    assert.equal(buildUpstreamUrl("http://127.0.0.1:4000", "/v1/migrations").ok, true);
+    assert.equal(buildUpstreamUrl("http://127.0.0.1:4000", "//evil.example/steal").ok, false);
+    assert.equal(buildUpstreamUrl("http://127.0.0.1:4000", "relative").ok, false);
   });
 
   it("rejects prototype pollution, NUL bytes, and lone surrogates", () => {
@@ -457,10 +400,7 @@ describe("Policy, rollback, override, and gate evaluation validators", () => {
       }).ok,
       false,
     );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, extra: true }).ok,
-      false,
-    );
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, extra: true }).ok, false);
     // Boundary checks
     assert.equal(
       validateCreatePolicyBody({
@@ -489,34 +429,13 @@ describe("Policy, rollback, override, and gate evaluation validators", () => {
       }).ok,
       true,
     );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, windowSeconds: 9 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, windowSeconds: 86_401 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, minSampleSize: 0 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, maxP99Ratio: 0.99 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, maxP99Ratio: 10_000 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, maxDbDriftEvents: -1 }).ok,
-      false,
-    );
-    assert.equal(
-      validateCreatePolicyBody({ ...validPolicy, shadowPercent: 1.5 }).ok,
-      false,
-    );
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, windowSeconds: 9 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, windowSeconds: 86_401 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, minSampleSize: 0 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, maxP99Ratio: 0.99 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, maxP99Ratio: 10_000 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, maxDbDriftEvents: -1 }).ok, false);
+    assert.equal(validateCreatePolicyBody({ ...validPolicy, shadowPercent: 1.5 }).ok, false);
   });
 
   it("validates rollback/override reason and blocks reserved 'auto-gate' label", () => {
@@ -527,26 +446,11 @@ describe("Policy, rollback, override, and gate evaluation validators", () => {
       }).ok,
       true,
     );
-    assert.equal(
-      validateManualRollbackBody({ reason: "short" }).ok,
-      false,
-    );
-    assert.equal(
-      validateManualRollbackBody({ reason: "a".repeat(9) }).ok,
-      false,
-    );
-    assert.equal(
-      validateManualRollbackBody({ reason: "a".repeat(10) }).ok,
-      true,
-    );
-    assert.equal(
-      validateManualRollbackBody({ reason: "a".repeat(1_000) }).ok,
-      true,
-    );
-    assert.equal(
-      validateManualRollbackBody({ reason: "a".repeat(1_001) }).ok,
-      false,
-    );
+    assert.equal(validateManualRollbackBody({ reason: "short" }).ok, false);
+    assert.equal(validateManualRollbackBody({ reason: "a".repeat(9) }).ok, false);
+    assert.equal(validateManualRollbackBody({ reason: "a".repeat(10) }).ok, true);
+    assert.equal(validateManualRollbackBody({ reason: "a".repeat(1_000) }).ok, true);
+    assert.equal(validateManualRollbackBody({ reason: "a".repeat(1_001) }).ok, false);
     assert.equal(
       validateManualRollbackBody({
         reason: "Valid rollback reason text.",

@@ -14,10 +14,7 @@
  *   2  Usage, config, policy, schema, I/O, prototype-pollution, or internal error
  */
 
-import {
-  CONTROL_CHAR_GLOBAL_PATTERN,
-  redactStringValue,
-} from "@driftguard/contracts";
+import { CONTROL_CHAR_GLOBAL_PATTERN, redactStringValue } from "@driftguard/contracts";
 import {
   formatReplayReport,
   loadReplayFixtureFile,
@@ -51,9 +48,7 @@ interface ParsedCliArgs {
 }
 
 function scrubErrorText(message: string): string {
-  return redactStringValue(message)
-    .value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
-    .trim();
+  return redactStringValue(message).value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").trim();
 }
 
 function writeSafeError(code: string, message: string): void {
@@ -75,10 +70,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   const requireFlagValue = (flag: string, index: number): string => {
     const next = argv[index + 1];
     if (next === undefined || next.length === 0 || next.startsWith("-")) {
-      throw new DiffConfigError(
-        "INVALID_CONFIG",
-        `Flag '${flag}' requires a value.`,
-      );
+      throw new DiffConfigError("INVALID_CONFIG", `Flag '${flag}' requires a value.`);
     }
     return next;
   };
@@ -107,17 +99,11 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       }
       case "--format": {
         if (format !== undefined) {
-          throw new DiffConfigError(
-            "INVALID_CONFIG",
-            "Duplicate '--format' flag is not allowed.",
-          );
+          throw new DiffConfigError("INVALID_CONFIG", "Duplicate '--format' flag is not allowed.");
         }
         const rawFormat = requireFlagValue("--format", i);
         if (rawFormat !== "text" && rawFormat !== "json") {
-          throw new DiffConfigError(
-            "INVALID_CONFIG",
-            "Flag '--format' must be 'text' or 'json'.",
-          );
+          throw new DiffConfigError("INVALID_CONFIG", "Flag '--format' must be 'text' or 'json'.");
         }
         format = rawFormat;
         i += 1;
@@ -125,10 +111,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       }
       case "--out": {
         if (outPath !== undefined) {
-          throw new DiffConfigError(
-            "INVALID_CONFIG",
-            "Duplicate '--out' flag is not allowed.",
-          );
+          throw new DiffConfigError("INVALID_CONFIG", "Duplicate '--out' flag is not allowed.");
         }
         outPath = requireFlagValue("--out", i);
         i += 1;
@@ -136,15 +119,9 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       }
       default: {
         if (token.startsWith("-")) {
-          throw new DiffConfigError(
-            "INVALID_CONFIG",
-            "Unknown or unsupported CLI flag.",
-          );
+          throw new DiffConfigError("INVALID_CONFIG", "Unknown or unsupported CLI flag.");
         }
-        throw new DiffConfigError(
-          "INVALID_CONFIG",
-          "Unexpected positional argument.",
-        );
+        throw new DiffConfigError("INVALID_CONFIG", "Unexpected positional argument.");
       }
     }
   }
@@ -157,10 +134,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   }
 
   if (fixturesPath === undefined) {
-    throw new DiffConfigError(
-      "INVALID_CONFIG",
-      "Missing required '--fixtures <path>' flag.",
-    );
+    throw new DiffConfigError("INVALID_CONFIG", "Missing required '--fixtures <path>' flag.");
   }
 
   return {

@@ -18,10 +18,7 @@ export const dynamic = "force-dynamic";
 
 const EMPTY_QUERY: ReadonlySet<string> = new Set();
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const requestId = getRequestId(req);
   const cfg = requireConfig(requestId);
   if (!cfg.ok) {
@@ -30,12 +27,7 @@ export async function POST(
 
   const csrf = checkMutatingCsrf(req, cfg.config);
   if (!csrf.ok) {
-    return jsonErrorResponse(
-      csrf.httpStatus,
-      csrf.errorCode,
-      csrf.message,
-      requestId,
-    );
+    return jsonErrorResponse(csrf.httpStatus, csrf.errorCode, csrf.message, requestId);
   }
 
   const { id } = await context.params;
@@ -48,37 +40,19 @@ export async function POST(
       requestId,
     );
   }
-  const query = parseAllowlistedSearchParams(
-    req.nextUrl.searchParams,
-    EMPTY_QUERY,
-  );
+  const query = parseAllowlistedSearchParams(req.nextUrl.searchParams, EMPTY_QUERY);
   if (!query.ok) {
-    return jsonErrorResponse(
-      query.httpStatus,
-      query.errorCode,
-      query.message,
-      requestId,
-    );
+    return jsonErrorResponse(query.httpStatus, query.errorCode, query.message, requestId);
   }
 
   const parsed = await guardAndParseMutatingRequest(req, cfg.config);
   if (!parsed.ok) {
-    return jsonErrorResponse(
-      parsed.httpStatus,
-      parsed.errorCode,
-      parsed.message,
-      requestId,
-    );
+    return jsonErrorResponse(parsed.httpStatus, parsed.errorCode, parsed.message, requestId);
   }
 
   const body = validateManualRollbackBody(parsed.value);
   if (!body.ok) {
-    return jsonErrorResponse(
-      body.httpStatus,
-      body.errorCode,
-      body.message,
-      requestId,
-    );
+    return jsonErrorResponse(body.httpStatus, body.errorCode, body.message, requestId);
   }
 
   const result = await callControlPlane(cfg.config, {

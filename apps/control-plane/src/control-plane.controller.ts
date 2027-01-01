@@ -33,16 +33,7 @@ import {
   type ParityStatus,
   type TrafficTraceRow,
 } from "@driftguard/contracts";
-import {
-  Controller,
-  Get,
-  HttpCode,
-  Inject,
-  Param,
-  Post,
-  Req,
-  Res,
-} from "@nestjs/common";
+import { Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { AuthService, type AuthPrincipal } from "./auth.service.js";
 import { CONTROL_PLANE_CONFIG, type ControlPlaneConfig } from "./config.js";
@@ -122,16 +113,9 @@ const CREATE_POLICY_REQUIRED_KEYS: readonly string[] = [
   "maxDbDriftEvents",
 ];
 
-const EVALUATE_GATE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "windowStart",
-  "windowEnd",
-]);
+const EVALUATE_GATE_ALLOWED_KEYS: ReadonlySet<string> = new Set(["windowStart", "windowEnd"]);
 const ROLLBACK_ALLOWED_KEYS: ReadonlySet<string> = new Set(["reason", "label"]);
-const OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "decision",
-  "reason",
-  "label",
-]);
+const OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set(["decision", "reason", "label"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -189,11 +173,7 @@ function assertStrictPlainObject(
 ): Record<string, unknown> {
   assertNoPrototypePollution(value);
   if (!isPlainObject(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "Request body must be a JSON object.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Request body must be a JSON object.");
   }
   for (const key of Object.keys(value)) {
     if (!allowedKeys.has(key)) {
@@ -206,10 +186,7 @@ function assertStrictPlainObject(
   }
   for (let i = 0; i < requiredKeys.length; i += 1) {
     const required = requiredKeys[i];
-    if (
-      required !== undefined &&
-      !Object.prototype.hasOwnProperty.call(value, required)
-    ) {
+    if (required !== undefined && !Object.prototype.hasOwnProperty.call(value, required)) {
       throw new ControlPlaneHttpError(
         400,
         "INVALID_PAYLOAD",
@@ -227,11 +204,7 @@ function isGateDecision(value: unknown): value is GateDecision {
 function requireNumber(body: Record<string, unknown>, key: string): number {
   const value = body[key];
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${key} must be a finite number.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${key} must be a finite number.`);
   }
   return value;
 }
@@ -239,11 +212,7 @@ function requireNumber(body: Record<string, unknown>, key: string): number {
 function requireBoolean(body: Record<string, unknown>, key: string): boolean {
   const value = body[key];
   if (typeof value !== "boolean") {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${key} must be a boolean.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${key} must be a boolean.`);
   }
   return value;
 }
@@ -251,37 +220,23 @@ function requireBoolean(body: Record<string, unknown>, key: string): boolean {
 function requireString(body: Record<string, unknown>, key: string): string {
   const value = body[key];
   if (typeof value !== "string") {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${key} must be a string.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${key} must be a string.`);
   }
   return value;
 }
 
-function optionalString(
-  body: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function optionalString(body: Record<string, unknown>, key: string): string | undefined {
   const value = body[key];
   if (value === undefined) {
     return undefined;
   }
   if (typeof value !== "string") {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${key} must be a string.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${key} must be a string.`);
   }
   return value;
 }
 
-function requireGateDecision(
-  body: Record<string, unknown>,
-  key: string,
-): GateDecision {
+function requireGateDecision(body: Record<string, unknown>, key: string): GateDecision {
   const value = body[key];
   if (!isGateDecision(value)) {
     throw new ControlPlaneHttpError(
@@ -339,9 +294,7 @@ export class ControlPlaneController {
   }
 
   private enforcePostAuthLimit(principal: AuthPrincipal): void {
-    const res = this.postAuthLimiter.consume(
-      `${principal.method}:${principal.principalId}`,
-    );
+    const res = this.postAuthLimiter.consume(`${principal.method}:${principal.principalId}`);
     if (!res.allowed) {
       throw new ControlPlaneHttpError(
         429,
@@ -380,12 +333,7 @@ export class ControlPlaneController {
     this.enforcePreAuthLimit(clientIp);
     validatePreParseHeaders(rawHeaderMap, requestId, MAX_CONTROL_BODY_BYTES);
     const rawBody = await readRawBodyBounded(req, MAX_CONTROL_BODY_BYTES, res);
-    const principal = this.authService.authenticate(
-      rawHeaderMap,
-      rawBody,
-      req.url,
-      requestId,
-    );
+    const principal = this.authService.authenticate(rawHeaderMap, rawBody, req.url, requestId);
     this.enforcePostAuthLimit(principal);
     parseAllowlistedQueryParams(req.url, EMPTY_QUERY_KEYS);
     const text = decodeUtf8Strict(rawBody);
@@ -420,12 +368,7 @@ export class ControlPlaneController {
     validatePreParseHeaders(rawHeaderMap, requestId, MAX_INGEST_PAYLOAD_BYTES);
 
     const rawBody = await readRawBodyBounded(req, MAX_INGEST_PAYLOAD_BYTES, res);
-    const principal = this.authService.authenticate(
-      rawHeaderMap,
-      rawBody,
-      req.url,
-      requestId,
-    );
+    const principal = this.authService.authenticate(rawHeaderMap, rawBody, req.url, requestId);
     this.enforcePostAuthLimit(principal);
 
     const text = decodeUtf8Strict(rawBody);
@@ -446,11 +389,7 @@ export class ControlPlaneController {
     this.authService.assertScope(principal, "ingest");
     this.authService.assertMigrationScope(principal, batch.migrationId);
 
-    const result = await this.repository.ingestBatch(
-      batch.migrationId,
-      batch,
-      requestId,
-    );
+    const result = await this.repository.ingestBatch(batch.migrationId, batch, requestId);
 
     const durationMs = performance.now() - startedAt;
     this.logger.emit({
@@ -477,10 +416,7 @@ export class ControlPlaneController {
     this.authService.assertScope(principal, "read");
     const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
     const pagination = parsePagination(query);
-    const migrations = await this.repository.listMigrations(
-      principal.migrationIds,
-      pagination,
-    );
+    const migrations = await this.repository.listMigrations(principal.migrationIds, pagination);
     return { migrations };
   }
 
@@ -569,11 +505,7 @@ export class ControlPlaneController {
       routePattern,
     };
 
-    const traces = await this.repository.listTraces(
-      migrationId,
-      filters,
-      pagination,
-    );
+    const traces = await this.repository.listTraces(migrationId, filters, pagination);
     return { traces };
   }
 
@@ -590,10 +522,7 @@ export class ControlPlaneController {
     this.authService.assertScope(principal, "read");
     this.authService.assertMigrationScope(principal, migrationId);
 
-    const mutations = await this.repository.listTraceMutations(
-      migrationId,
-      traceKey,
-    );
+    const mutations = await this.repository.listTraceMutations(migrationId, traceKey);
     return { mutations };
   }
 
@@ -623,10 +552,7 @@ export class ControlPlaneController {
 
     const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
     const pagination = parsePagination(query);
-    const policies = await this.gateService.listPolicies(
-      migrationId,
-      pagination,
-    );
+    const policies = await this.gateService.listPolicies(migrationId, pagination);
     return { policies };
   }
 
@@ -637,8 +563,7 @@ export class ControlPlaneController {
     @Res({ passthrough: true }) res: Response,
     @Param("id") rawId: string,
   ): Promise<CutoverPolicyRow> {
-    const { principal, requestId, parsed } =
-      await this.authenticateControlWriteRequest(req, res);
+    const { principal, requestId, parsed } = await this.authenticateControlWriteRequest(req, res);
     const migrationId = assertValidUuid(rawId, "migrationId");
     this.authService.assertScope(principal, "policy_write");
     this.authService.assertMigrationScope(principal, migrationId);
@@ -662,12 +587,7 @@ export class ControlPlaneController {
       maxDbDriftEvents: requireNumber(body, "maxDbDriftEvents"),
     };
 
-    return this.gateService.createPolicy(
-      migrationId,
-      input,
-      principal,
-      requestId,
-    );
+    return this.gateService.createPolicy(migrationId, input, principal, requestId);
   }
 
   @Get("migrations/:id/gates")
@@ -682,10 +602,7 @@ export class ControlPlaneController {
 
     const query = parseAllowlistedQueryParams(req.url, PAGINATION_QUERY_KEYS);
     const pagination = parsePagination(query);
-    const evaluations = await this.gateService.listGates(
-      migrationId,
-      pagination,
-    );
+    const evaluations = await this.gateService.listGates(migrationId, pagination);
     return { evaluations };
   }
 
@@ -696,8 +613,7 @@ export class ControlPlaneController {
     @Res({ passthrough: true }) res: Response,
     @Param("id") rawId: string,
   ): Promise<GateEvaluationResponse> {
-    const { principal, requestId, parsed } =
-      await this.authenticateControlWriteRequest(req, res);
+    const { principal, requestId, parsed } = await this.authenticateControlWriteRequest(req, res);
     const migrationId = assertValidUuid(rawId, "migrationId");
     this.authService.assertScope(principal, "gate_evaluate");
     this.authService.assertMigrationScope(principal, migrationId);
@@ -710,11 +626,7 @@ export class ControlPlaneController {
       ...(windowEnd !== undefined ? { windowEnd } : {}),
     };
 
-    return this.gateService.evaluateMigrationGate(
-      migrationId,
-      options,
-      requestId,
-    );
+    return this.gateService.evaluateMigrationGate(migrationId, options, requestId);
   }
 
   @Post("migrations/:id/rollback")
@@ -724,27 +636,19 @@ export class ControlPlaneController {
     @Res({ passthrough: true }) res: Response,
     @Param("id") rawId: string,
   ): Promise<GateEvaluationResponse> {
-    const { principal, requestId, parsed } =
-      await this.authenticateControlWriteRequest(req, res);
+    const { principal, requestId, parsed } = await this.authenticateControlWriteRequest(req, res);
     const migrationId = assertValidUuid(rawId, "migrationId");
     this.authService.assertScope(principal, "rollback");
     this.authService.assertMigrationScope(principal, migrationId);
 
-    const body = assertStrictPlainObject(parsed, ROLLBACK_ALLOWED_KEYS, [
-      "reason",
-    ]);
+    const body = assertStrictPlainObject(parsed, ROLLBACK_ALLOWED_KEYS, ["reason"]);
     const label = optionalString(body, "label");
     const input: ManualRollbackInput = {
       reason: requireString(body, "reason"),
       ...(label !== undefined ? { label } : {}),
     };
 
-    return this.gateService.manualRollback(
-      migrationId,
-      input,
-      principal,
-      requestId,
-    );
+    return this.gateService.manualRollback(migrationId, input, principal, requestId);
   }
 
   @Post("migrations/:id/gates/override")
@@ -754,16 +658,12 @@ export class ControlPlaneController {
     @Res({ passthrough: true }) res: Response,
     @Param("id") rawId: string,
   ): Promise<GateEvaluationResponse> {
-    const { principal, requestId, parsed } =
-      await this.authenticateControlWriteRequest(req, res);
+    const { principal, requestId, parsed } = await this.authenticateControlWriteRequest(req, res);
     const migrationId = assertValidUuid(rawId, "migrationId");
     this.authService.assertScope(principal, "override");
     this.authService.assertMigrationScope(principal, migrationId);
 
-    const body = assertStrictPlainObject(parsed, OVERRIDE_ALLOWED_KEYS, [
-      "decision",
-      "reason",
-    ]);
+    const body = assertStrictPlainObject(parsed, OVERRIDE_ALLOWED_KEYS, ["decision", "reason"]);
     const label = optionalString(body, "label");
     const input: ManualOverrideInput = {
       decision: requireGateDecision(body, "decision"),
@@ -771,11 +671,6 @@ export class ControlPlaneController {
       ...(label !== undefined ? { label } : {}),
     };
 
-    return this.gateService.manualOverride(
-      migrationId,
-      input,
-      principal,
-      requestId,
-    );
+    return this.gateService.manualOverride(migrationId, input, principal, requestId);
   }
 }

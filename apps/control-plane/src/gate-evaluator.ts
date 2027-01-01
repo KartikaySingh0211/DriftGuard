@@ -103,10 +103,7 @@ function sanitizeRateThreshold(value: number): number {
 
 function sanitizeReason(raw: string): string {
   const scrubbed = redactStringValue(raw).value;
-  const cleaned = scrubbed
-    .replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const cleaned = scrubbed.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").replace(/\s+/g, " ").trim();
   if (cleaned.length === 0) {
     return "gate evaluation completed";
   }
@@ -145,9 +142,7 @@ export function didPreviousEvaluationBreachP99(
   }
   if (previous.p99Ratio !== null) {
     const parsed =
-      typeof previous.p99Ratio === "number"
-        ? previous.p99Ratio
-        : Number(previous.p99Ratio);
+      typeof previous.p99Ratio === "number" ? previous.p99Ratio : Number(previous.p99Ratio);
     if (Number.isFinite(parsed) && parsed > maxP99Ratio) {
       return true;
     }
@@ -162,14 +157,8 @@ export function evaluateGateWindow(
 ): GateEvaluationOutcome {
   const sampleCount = sanitizeNonNegativeInt(metrics.sampleCount, MAX_INT4);
   const matchCount = sanitizeNonNegativeInt(metrics.matchCount, sampleCount);
-  const baselineErrorCount = sanitizeNonNegativeInt(
-    metrics.baselineErrorCount,
-    sampleCount,
-  );
-  const candidateErrorCount = sanitizeNonNegativeInt(
-    metrics.candidateErrorCount,
-    sampleCount,
-  );
+  const baselineErrorCount = sanitizeNonNegativeInt(metrics.baselineErrorCount, sampleCount);
+  const candidateErrorCount = sanitizeNonNegativeInt(metrics.candidateErrorCount, sampleCount);
   const dbDriftCount = sanitizeNonNegativeInt(metrics.dbDriftCount, MAX_INT4);
 
   const minSampleSize = Math.max(1, sanitizeNonNegativeInt(policy.minSampleSize));
@@ -179,26 +168,17 @@ export function evaluateGateWindow(
   const maxP99Ratio = clamp(policy.maxP99Ratio, 1, MAX_POLICY_P99_RATIO);
   const maxDbDriftEvents = sanitizeNonNegativeInt(policy.maxDbDriftEvents);
 
-  const parityRateNum =
-    sampleCount > 0 ? clamp(matchCount / sampleCount, 0, 1) : 0;
+  const parityRateNum = sampleCount > 0 ? clamp(matchCount / sampleCount, 0, 1) : 0;
 
-  const baselineErrorRate =
-    sampleCount > 0 ? clamp(baselineErrorCount / sampleCount, 0, 1) : 0;
-  const candidateErrorRate =
-    sampleCount > 0 ? clamp(candidateErrorCount / sampleCount, 0, 1) : 0;
-  const errorRateDeltaNum = clamp(
-    Math.max(0, candidateErrorRate - baselineErrorRate),
-    0,
-    1,
-  );
+  const baselineErrorRate = sampleCount > 0 ? clamp(baselineErrorCount / sampleCount, 0, 1) : 0;
+  const candidateErrorRate = sampleCount > 0 ? clamp(candidateErrorCount / sampleCount, 0, 1) : 0;
+  const errorRateDeltaNum = clamp(Math.max(0, candidateErrorRate - baselineErrorRate), 0, 1);
 
   const baselineP99Ms = sanitizeNullableNonNegativeNumber(metrics.baselineP99Ms);
-  const candidateP99Ms = sanitizeNullableNonNegativeNumber(
-    metrics.candidateP99Ms,
-  );
+  const candidateP99Ms = sanitizeNullableNonNegativeNumber(metrics.candidateP99Ms);
 
-  let p99RatioNum: number | null = null;
-  let p99Breached = false;
+  let p99RatioNum: number | null;
+  let p99Breached: boolean;
 
   if (baselineP99Ms === null || baselineP99Ms <= 0) {
     p99RatioNum = null;
@@ -217,12 +197,7 @@ export function evaluateGateWindow(
   const parityRate = parityRateNum.toFixed(4);
   const errorRateDelta = errorRateDeltaNum.toFixed(4);
   const p99Ratio = p99RatioNum !== null ? p99RatioNum.toFixed(3) : null;
-  const p99Summary = formatP99Summary(
-    p99Ratio,
-    baselineP99Ms,
-    candidateP99Ms,
-    maxP99Ratio,
-  );
+  const p99Summary = formatP99Summary(p99Ratio, baselineP99Ms, candidateP99Ms, maxP99Ratio);
 
   const baseMetricsSummary =
     `samples=${sampleCount}, parity_rate=${parityRate}, ` +
@@ -310,10 +285,7 @@ export function evaluateGateWindow(
 
   // 6. Two-consecutive-window p99 ratio breach.
   if (p99Breached) {
-    const previousBreached = didPreviousEvaluationBreachP99(
-      previousEvaluation,
-      maxP99Ratio,
-    );
+    const previousBreached = didPreviousEvaluationBreachP99(previousEvaluation, maxP99Ratio);
     if (previousBreached) {
       return {
         decision: "HOLD",

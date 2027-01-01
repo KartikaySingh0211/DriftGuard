@@ -47,11 +47,7 @@ const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
  */
 export function buildRawHeaderMap(rawHeaders: readonly string[]): RawHeaderMap {
   if (!Array.isArray(rawHeaders) || rawHeaders.length % 2 !== 0) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "Malformed HTTP header list.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Malformed HTTP header list.");
   }
 
   const map = Object.create(null) as RawHeaderMap;
@@ -59,19 +55,11 @@ export function buildRawHeaderMap(rawHeaders: readonly string[]): RawHeaderMap {
     const rawName = rawHeaders[i];
     const rawValue = rawHeaders[i + 1];
     if (typeof rawName !== "string" || typeof rawValue !== "string") {
-      throw new ControlPlaneHttpError(
-        400,
-        "INVALID_PAYLOAD",
-        "Malformed HTTP header entry.",
-      );
+      throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Malformed HTTP header entry.");
     }
     const lowerName = rawName.toLowerCase();
     if (lowerName.length === 0 || CONTROL_CHAR_PATTERN.test(lowerName)) {
-      throw new ControlPlaneHttpError(
-        400,
-        "INVALID_PAYLOAD",
-        "Invalid HTTP header name.",
-      );
+      throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Invalid HTTP header name.");
     }
     if (PROTOTYPE_POLLUTION_KEYS.has(lowerName)) {
       throw new ControlPlaneHttpError(
@@ -351,30 +339,18 @@ export function decodeUtf8Strict(buffer: Buffer): string {
   try {
     return UTF8_DECODER.decode(buffer);
   } catch {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "Request body must be valid UTF-8.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Request body must be valid UTF-8.");
   }
 }
 
 export function parseJsonStrict(text: string): unknown {
   if (text.length === 0) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "Request body must not be empty.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Request body must not be empty.");
   }
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "Request body must be valid JSON.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Request body must be valid JSON.");
   }
 }
 
@@ -554,16 +530,8 @@ export function parseAllowlistedQueryParams(
         "Forbidden query parameter key rejected.",
       );
     }
-    if (
-      key.includes("[") ||
-      key.includes("]") ||
-      !allowedKeys.has(key)
-    ) {
-      throw new ControlPlaneHttpError(
-        400,
-        "INVALID_PAYLOAD",
-        "Unsupported query parameter.",
-      );
+    if (key.includes("[") || key.includes("]") || !allowedKeys.has(key)) {
+      throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "Unsupported query parameter.");
     }
     if (Object.prototype.hasOwnProperty.call(result, key)) {
       throw new ControlPlaneHttpError(
@@ -647,22 +615,14 @@ export function parsePagination(query: Record<string, string>): PaginationParams
 
 export function assertValidUuid(value: string, label: string): string {
   if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      `${label} must be a valid UUID.`,
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", `${label} must be a valid UUID.`);
   }
   return value.toLowerCase();
 }
 
 export function assertValidTraceKey(value: string): string {
   if (typeof value !== "string" || !TRACE_KEY_PATTERN.test(value)) {
-    throw new ControlPlaneHttpError(
-      400,
-      "INVALID_PAYLOAD",
-      "traceKey has an invalid format.",
-    );
+    throw new ControlPlaneHttpError(400, "INVALID_PAYLOAD", "traceKey has an invalid format.");
   }
   return value;
 }

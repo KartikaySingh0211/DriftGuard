@@ -143,10 +143,7 @@ export class ShadowQueue {
     }
 
     // Fast path: if capacity is full, apply configured drop policy.
-    if (
-      this.queueLength >= this.maxItems ||
-      this.currentBytes + size > this.maxBytes
-    ) {
+    if (this.queueLength >= this.maxItems || this.currentBytes + size > this.maxBytes) {
       if (this.dropPolicy === "drop_newest") {
         this.droppedNewest += 1;
         item.onDrop?.("QUEUE_FULL");
@@ -156,8 +153,7 @@ export class ShadowQueue {
       // drop_oldest: evict oldest queued items until this item fits.
       while (
         this.queueLength > 0 &&
-        (this.queueLength >= this.maxItems ||
-          this.currentBytes + size > this.maxBytes)
+        (this.queueLength >= this.maxItems || this.currentBytes + size > this.maxBytes)
       ) {
         const evicted = this.shiftOldest();
         if (evicted !== undefined) {
@@ -167,10 +163,7 @@ export class ShadowQueue {
         }
       }
 
-      if (
-        this.queueLength >= this.maxItems ||
-        this.currentBytes + size > this.maxBytes
-      ) {
+      if (this.queueLength >= this.maxItems || this.currentBytes + size > this.maxBytes) {
         this.droppedNewest += 1;
         item.onDrop?.("QUEUE_FULL");
         return { accepted: false, faultCode: "QUEUE_FULL" };
@@ -191,11 +184,7 @@ export class ShadowQueue {
   }
 
   private drain(): void {
-    while (
-      !this.shuttingDown &&
-      this.inFlight < this.maxInFlight &&
-      this.queueLength > 0
-    ) {
+    while (!this.shuttingDown && this.inFlight < this.maxInFlight && this.queueLength > 0) {
       const entry = this.shiftOldest();
       if (entry === undefined) {
         break;

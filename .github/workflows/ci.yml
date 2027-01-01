@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "phase/**"
+  pull_request:
+    branches:
+      - main
+      - develop
+      - "phase/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout SHA-256 repository
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          CHECKOUT_REF: ${{ github.ref }}
+          CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          if ! git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_SHA"; then
+            git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          fi
+          git checkout --detach --force FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint all workspaces
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Build all workspaces
+        run: npm run build
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Run unit, contract, security & bundle tests
+        run: npm test
+
+      - name: Validate demo harness and Python fixture syntax
+        run: |
+          node --check scripts/demo-e2e.mjs
+          python3 -B -c "import ast, pathlib; ast.parse(pathlib.Path('examples/orders-python/server.py').read_text(encoding='utf-8'))"
+
+  integration-postgres16:
+    name: PostgreSQL 16 Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+    steps:
+      - name: Checkout SHA-256 repository
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          CHECKOUT_REF: ${{ github.ref }}
+          CHECKOUT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          git init --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          if ! git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_SHA"; then
+            git -c protocol.version=2 fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          fi
+          git checkout --detach --force FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CHECKOUT_SHA"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build control-plane dependency chain
+        run: |
+          npm run build --workspace=@driftguard/contracts
+          npm run build --workspace=@driftguard/emitter
+          npm run build --workspace=@driftguard/diff
+          npm run build --workspace=@driftguard/control-plane
+
+      - name: Pull PostgreSQL 16 test image
+        run: docker pull postgres:16-alpine
+
+      - name: Run control-plane PostgreSQL 16 integration tests
+        run: npm run test:integration --workspace=@driftguard/control-plane
+
+      - name: Clean up ephemeral test containers
+        if: always()
+        run: docker rm -f dg-cp-pg dg-gate-pg 2>/dev/null || true

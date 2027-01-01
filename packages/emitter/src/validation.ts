@@ -74,10 +74,7 @@ export function validateMutationBase(
   if (!isDbOperation(operation)) {
     return null;
   }
-  if (
-    typeof rowFingerprint !== "string" ||
-    !ROW_FINGERPRINT_PATTERN.test(rowFingerprint)
-  ) {
+  if (typeof rowFingerprint !== "string" || !ROW_FINGERPRINT_PATTERN.test(rowFingerprint)) {
     return null;
   }
   if (!isValidIsoTimestamp(occurredAt)) {

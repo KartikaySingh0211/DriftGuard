@@ -17,11 +17,7 @@ import {
   MAX_REDACTION_DEPTH,
   PROTOTYPE_POLLUTION_KEYS,
 } from "@driftguard/contracts";
-import {
-  DiffConfigError,
-  type ParsedVolatilePath,
-  type VolatilePathSegment,
-} from "./types.js";
+import { DiffConfigError, type ParsedVolatilePath, type VolatilePathSegment } from "./types.js";
 
 export const MAX_VOLATILE_PATH_PATTERNS = 64 as const;
 export const MAX_VOLATILE_PATH_LENGTH = 256 as const;
@@ -113,16 +109,10 @@ function formatCanonicalPath(segments: readonly VolatilePathSegment[]): string {
  */
 export function parseVolatilePath(rawPath: string): ParsedVolatilePath {
   if (typeof rawPath !== "string") {
-    throw new DiffConfigError(
-      "INVALID_VOLATILE_PATH",
-      "Volatile path pattern must be a string.",
-    );
+    throw new DiffConfigError("INVALID_VOLATILE_PATH", "Volatile path pattern must be a string.");
   }
   if (rawPath.length === 0) {
-    throw new DiffConfigError(
-      "INVALID_VOLATILE_PATH",
-      "Volatile path pattern must not be empty.",
-    );
+    throw new DiffConfigError("INVALID_VOLATILE_PATH", "Volatile path pattern must not be empty.");
   }
   if (rawPath.length > MAX_VOLATILE_PATH_LENGTH) {
     throw new DiffConfigError(
@@ -193,11 +183,7 @@ export function parseVolatilePath(rawPath: string): ParsedVolatilePath {
     const sep = rawPath.charCodeAt(cursor);
     if (sep === 46) {
       cursor += 1;
-      if (
-        cursor >= len ||
-        rawPath.charCodeAt(cursor) === 46 ||
-        rawPath.charCodeAt(cursor) === 91
-      ) {
+      if (cursor >= len || rawPath.charCodeAt(cursor) === 46 || rawPath.charCodeAt(cursor) === 91) {
         throw new DiffConfigError(
           "INVALID_VOLATILE_PATH",
           `Invalid or trailing '.' after ${afterToken} in volatile path pattern.`,
@@ -245,10 +231,7 @@ export function parseVolatilePath(rawPath: string): ParsedVolatilePath {
             break;
           }
         }
-        if (
-          !isCanonicalDigits ||
-          (inside.length > 1 && inside.charCodeAt(0) === 48)
-        ) {
+        if (!isCanonicalDigits || (inside.length > 1 && inside.charCodeAt(0) === 48)) {
           throw new DiffConfigError(
             "INVALID_VOLATILE_PATH",
             "Only '[*]' or canonical non-negative array indices without leading zeros are permitted.",
@@ -354,9 +337,7 @@ export function parseVolatilePath(rawPath: string): ParsedVolatilePath {
 /**
  * Compile and validate an array of volatile-path patterns.
  */
-export function compileVolatilePaths(
-  patterns: readonly string[],
-): readonly ParsedVolatilePath[] {
+export function compileVolatilePaths(patterns: readonly string[]): readonly ParsedVolatilePath[] {
   if (!Array.isArray(patterns)) {
     throw new DiffConfigError(
       "INVALID_VOLATILE_PATH",

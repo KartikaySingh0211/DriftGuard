@@ -10,12 +10,7 @@
  *   - Clean `OnModuleDestroy` clears the timer and waits (bounded) for any active tick.
  */
 
-import {
-  Inject,
-  Injectable,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from "@nestjs/common";
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { CONTROL_PLANE_CONFIG, type ControlPlaneConfig } from "./config.js";
 import { DatabaseService } from "./database.service.js";
 import { ControlPlaneHttpError } from "./errors.js";
@@ -47,10 +42,7 @@ export class GateWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly logger: StructuredLogger,
   ) {
     this.intervalMs = config.gateEvalIntervalMs;
-    this.shutdownWaitMs = Math.min(
-      config.shutdownTimeoutMs,
-      MAX_WORKER_SHUTDOWN_WAIT_MS,
-    );
+    this.shutdownWaitMs = Math.min(config.shutdownTimeoutMs, MAX_WORKER_SHUTDOWN_WAIT_MS);
   }
 
   public onModuleInit(): void {
@@ -116,8 +108,7 @@ export class GateWorkerService implements OnModuleInit, OnModuleDestroy {
           level: "error",
           event: "gate_worker_migration_failed",
           migrationId,
-          errorCode:
-            err instanceof ControlPlaneHttpError ? err.errorCode : undefined,
+          errorCode: err instanceof ControlPlaneHttpError ? err.errorCode : undefined,
           pgCode: extractPgCode(err),
         });
       }

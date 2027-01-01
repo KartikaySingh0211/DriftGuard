@@ -1,13 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import {
-  apiGet,
-  apiPost,
-  formatPercent,
-  formatTimestamp,
-  type ApiFailure,
-} from "@/lib/api-client";
+import { apiGet, apiPost, formatPercent, formatTimestamp, type ApiFailure } from "@/lib/api-client";
 import type { CreatePolicyInput, CutoverPolicyRow } from "@/lib/types";
 import { validateCreatePolicyBody } from "@/lib/validation";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -40,11 +34,7 @@ const DEFAULT_FORM: PolicyFormState = {
   maxDbDriftEvents: "0",
 };
 
-export function PoliciesTab({
-  migrationId,
-}: {
-  readonly migrationId: string;
-}) {
+export function PoliciesTab({ migrationId }: { readonly migrationId: string }) {
   const [policies, setPolicies] = useState<readonly CutoverPolicyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiFailure | null>(null);
@@ -148,9 +138,7 @@ export function PoliciesTab({
       </div>
 
       <section className="rounded-lg border border-[#1f2a3d] bg-[#0f141e] p-5 space-y-4">
-        <h3 className="text-sm font-semibold text-slate-100">
-          Create Policy Version
-        </h3>
+        <h3 className="text-sm font-semibold text-slate-100">Create Policy Version</h3>
         <form onSubmit={handleFormSubmit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {(
@@ -167,17 +155,13 @@ export function PoliciesTab({
               ] as const
             ).map(([key, label, step]) => (
               <label key={key} className="space-y-1">
-                <span className="block text-[11px] font-medium text-slate-400">
-                  {label}
-                </span>
+                <span className="block text-[11px] font-medium text-slate-400">{label}</span>
                 <input
                   type="number"
                   step={step}
                   required
                   value={form[key]}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, [key]: e.target.value }))
-                  }
+                  onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
                   className="w-full rounded-md border border-[#2a3952] bg-[#090c12] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
                 />
               </label>
@@ -204,7 +188,8 @@ export function PoliciesTab({
           {form.allowLiveWrites ? (
             <div className="rounded border border-rose-500/45 bg-rose-950/35 px-3 py-2 text-xs text-rose-200">
               <strong>Warning:</strong> Enabling <code>allowLiveWrites</code> requires{" "}
-              <code>shadowPercent = 0</code> and triggers a secondary confirmation before submission.
+              <code>shadowPercent = 0</code> and triggers a secondary confirmation before
+              submission.
             </div>
           ) : null}
 
@@ -252,9 +237,7 @@ export function PoliciesTab({
             <ErrorBanner error={error} onRetry={() => void fetchPolicies()} />
           </div>
         ) : loading ? (
-          <div className="p-6 text-center text-sm text-slate-400">
-            Loading policies...
-          </div>
+          <div className="p-6 text-center text-sm text-slate-400">Loading policies...</div>
         ) : policies.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-400">
             No policy versions recorded yet.
@@ -291,8 +274,7 @@ export function PoliciesTab({
                       {p.window_seconds}s / ≥{p.min_sample_size}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-slate-300">
-                      {formatPercent(p.min_parity_rate)} /{" "}
-                      {formatPercent(p.hard_parity_floor)}
+                      {formatPercent(p.min_parity_rate)} / {formatPercent(p.hard_parity_floor)}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-slate-300">
                       {formatPercent(p.max_error_rate_delta)} / {p.max_p99_ratio}x
@@ -300,9 +282,7 @@ export function PoliciesTab({
                     <td className="px-4 py-2.5 font-mono text-slate-300">
                       {p.max_db_drift_events}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-slate-300">
-                      {p.created_by}
-                    </td>
+                    <td className="px-4 py-2.5 font-mono text-slate-300">{p.created_by}</td>
                     <td className="px-4 py-2.5 font-mono text-[11px] text-slate-400">
                       {formatTimestamp(p.created_at)}
                     </td>
@@ -323,7 +303,9 @@ export function PoliciesTab({
       >
         <div className="space-y-4 text-xs text-slate-200">
           <div className="rounded-lg border border-rose-500/45 bg-rose-950/35 p-3 text-rose-100">
-            Non-idempotent writes (POST, PUT, PATCH, DELETE) must remain isolated unless explicitly approved for live canary execution. Confirm that this migration has passed isolated shadow verification and that dual-write safeguards are in place.
+            Non-idempotent writes (POST, PUT, PATCH, DELETE) must remain isolated unless explicitly
+            approved for live canary execution. Confirm that this migration has passed isolated
+            shadow verification and that dual-write safeguards are in place.
           </div>
           <div className="flex justify-end gap-2">
             <button

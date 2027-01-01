@@ -34,10 +34,7 @@ export class DatabaseService implements OnModuleDestroy {
     private readonly logger: StructuredLogger,
   ) {
     this.healthCacheTtlMs = config.healthCacheTtlMs;
-    this.healthTimeoutMs = Math.min(
-      config.dbConnectionTimeoutMs,
-      MAX_HEALTH_PROBE_TIMEOUT_MS,
-    );
+    this.healthTimeoutMs = Math.min(config.dbConnectionTimeoutMs, MAX_HEALTH_PROBE_TIMEOUT_MS);
 
     const options =
       `-c statement_timeout=${config.dbStatementTimeoutMs} ` +
@@ -68,9 +65,7 @@ export class DatabaseService implements OnModuleDestroy {
     return this.pool.query<T>(text, values ? [...values] : undefined);
   }
 
-  public async withClient<T>(
-    fn: (client: pg.PoolClient) => Promise<T>,
-  ): Promise<T> {
+  public async withClient<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
       return await fn(client);
@@ -84,9 +79,7 @@ export class DatabaseService implements OnModuleDestroy {
    * If `ROLLBACK` fails, logs the SQLSTATE safely and destroys the broken client via
    * `client.release(true)` while preserving and rethrowing the original error.
    */
-  public async withTransaction<T>(
-    fn: (client: pg.PoolClient) => Promise<T>,
-  ): Promise<T> {
+  public async withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     let destroyClient = false;
     try {

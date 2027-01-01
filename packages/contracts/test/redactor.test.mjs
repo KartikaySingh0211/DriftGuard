@@ -140,10 +140,7 @@ describe("Header, route pattern, and query string sanitization", () => {
       "X-Idempotency-Key": "idem-1",
       "X-Unknown-Custom": "should-drop",
     });
-    assert.deepEqual(Object.keys(res.value).sort(), [
-      "content-type",
-      "x-idempotency-key",
-    ]);
+    assert.deepEqual(Object.keys(res.value).sort(), ["content-type", "x-idempotency-key"]);
     assert.equal(res.redactedFieldCount, 4);
     assert.equal(res.truncated, false);
 
@@ -362,7 +359,11 @@ describe("ReDoS bounded-time adversarial input tests", () => {
       assert.equal(res.redactionApplied, true);
     }
     const elapsedMs = performance.now() - start;
-    assert.equal(elapsedMs < 500, true, `ReDoS timing budget exceeded: ${elapsedMs.toFixed(2)}ms >= 500ms`);
+    assert.equal(
+      elapsedMs < 500,
+      true,
+      `ReDoS timing budget exceeded: ${elapsedMs.toFixed(2)}ms >= 500ms`,
+    );
   });
 });
 
@@ -388,7 +389,11 @@ describe("Phase 1.1 fix regression tests (redactor)", () => {
     for (const [label, input, expected] of cases) {
       const res = redactStringValue(input);
       assert.equal(res.value, expected, `Failed for ${label}`);
-      assert.equal(res.categoryCounts.credential_url, 1, `Expected credential_url count for ${label}`);
+      assert.equal(
+        res.categoryCounts.credential_url,
+        1,
+        `Expected credential_url count for ${label}`,
+      );
     }
 
     // Email in URL path is redacted as email, NOT as credential_url.
@@ -405,17 +410,14 @@ describe("Phase 1.1 fix regression tests (redactor)", () => {
     assert.equal(completeRes.value, `prefix ${REDACTION_MARKERS.PRIVATE_KEY} suffix`);
     assert.equal(completeRes.categoryCounts.private_key, 1);
 
-    const truncatedPgp =
-      "prefix -----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFTRUNCATEDCONTENT";
+    const truncatedPgp = "prefix -----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFTRUNCATEDCONTENT";
     const truncRes = redactStringValue(truncatedPgp);
     assert.equal(truncRes.value, `prefix ${REDACTION_MARKERS.PRIVATE_KEY}`);
     assert.equal(truncRes.categoryCounts.private_key, 1);
   });
 
   it("scrubQueryString redacts secrets/PII inside query parameter keys when eqIdx !== -1", () => {
-    const res = scrubQueryString(
-      "?Bearer%20secretToken12345=1&alice@example.com=1&page=2",
-    );
+    const res = scrubQueryString("?Bearer%20secretToken12345=1&alice@example.com=1&page=2");
     assert.equal(res.redactionApplied, true);
     assert.equal(res.value.includes("secretToken12345"), false);
     assert.equal(res.value.includes("Bearer"), false);
@@ -474,7 +476,10 @@ describe("Phase 1.1 fix regression tests (redactor)", () => {
 
   it("estimatePgJsonbByteLength accounts for PG ': ' and ', ' expansion and triggers OVERSIZED fail-closed", () => {
     // Structural colon/comma outside strings adds +1 byte each; inside strings adds 0.
-    assert.equal(estimatePgJsonbByteLength('{"a":1,"b":"x:y,z"}'), Buffer.byteLength('{"a": 1, "b": "x:y,z"}', "utf8"));
+    assert.equal(
+      estimatePgJsonbByteLength('{"a":1,"b":"x:y,z"}'),
+      Buffer.byteLength('{"a": 1, "b": "x:y,z"}', "utf8"),
+    );
 
     // Build a dense array of small objects whose compact JSON is <= 65536 bytes
     // but whose PostgreSQL jsonb::text expansion exceeds 65536 bytes.

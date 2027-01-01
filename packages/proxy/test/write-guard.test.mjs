@@ -38,23 +38,20 @@ function httpRequest({
   timeoutMs = 5000,
 }) {
   return new Promise((resolve, reject) => {
-    const req = http.request(
-      { host, port, method, path, headers, timeout: timeoutMs },
-      (res) => {
-        const chunks = [];
-        res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => {
-          const buf = Buffer.concat(chunks);
-          resolve({
-            statusCode: res.statusCode ?? 0,
-            headers: res.headers,
-            rawHeaders: res.rawHeaders,
-            body: buf,
-            text: buf.toString("utf8"),
-          });
+    const req = http.request({ host, port, method, path, headers, timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const buf = Buffer.concat(chunks);
+        resolve({
+          statusCode: res.statusCode ?? 0,
+          headers: res.headers,
+          rawHeaders: res.rawHeaders,
+          body: buf,
+          text: buf.toString("utf8"),
         });
-      },
-    );
+      });
+    });
     req.on("timeout", () => {
       req.destroy(new Error(`Client request timed out after ${timeoutMs}ms`));
     });
@@ -71,10 +68,10 @@ describe("write-guard unit tests", () => {
   describe("extractIdempotencyKey", () => {
     it("returns key: null when no idempotency header is present", () => {
       assert.deepEqual(extractIdempotencyKey([]), { ok: true, key: null });
-      assert.deepEqual(
-        extractIdempotencyKey(["Host", "127.0.0.1", "Accept", "application/json"]),
-        { ok: true, key: null },
-      );
+      assert.deepEqual(extractIdempotencyKey(["Host", "127.0.0.1", "Accept", "application/json"]), {
+        ok: true,
+        key: null,
+      });
     });
 
     it("accepts single valid Idempotency-Key or X-Idempotency-Key regardless of header casing", () => {
@@ -102,39 +99,19 @@ describe("write-guard unit tests", () => {
 
     it("rejects conflicting pair and duplicate headers (even with identical values)", () => {
       assert.deepEqual(
-        extractIdempotencyKey([
-          "Idempotency-Key",
-          "key-a",
-          "X-Idempotency-Key",
-          "key-b",
-        ]),
+        extractIdempotencyKey(["Idempotency-Key", "key-a", "X-Idempotency-Key", "key-b"]),
         { ok: false, reason: "CONFLICTING_IDEMPOTENCY_KEY" },
       );
       assert.deepEqual(
-        extractIdempotencyKey([
-          "Idempotency-Key",
-          "key-a",
-          "idempotency-key",
-          "key-b",
-        ]),
+        extractIdempotencyKey(["Idempotency-Key", "key-a", "idempotency-key", "key-b"]),
         { ok: false, reason: "CONFLICTING_IDEMPOTENCY_KEY" },
       );
       assert.deepEqual(
-        extractIdempotencyKey([
-          "Idempotency-Key",
-          "key-a",
-          "Idempotency-Key",
-          "key-a",
-        ]),
+        extractIdempotencyKey(["Idempotency-Key", "key-a", "Idempotency-Key", "key-a"]),
         { ok: false, reason: "CONFLICTING_IDEMPOTENCY_KEY" },
       );
       assert.deepEqual(
-        extractIdempotencyKey([
-          "X-Idempotency-Key",
-          "key-a",
-          "x-idempotency-key",
-          "key-a",
-        ]),
+        extractIdempotencyKey(["X-Idempotency-Key", "key-a", "x-idempotency-key", "key-a"]),
         { ok: false, reason: "CONFLICTING_IDEMPOTENCY_KEY" },
       );
     });
@@ -267,14 +244,12 @@ describe("write-guard unit tests", () => {
       assert.deepEqual(third, { status: "cache_full" });
 
       // Earlier entries remain intact and block duplicates
-      assert.deepEqual(
-        guard.reserve({ method: "POST", pathname: "/1", idempotencyKey: "k1" }),
-        { status: "duplicate" },
-      );
-      assert.deepEqual(
-        guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }),
-        { status: "duplicate" },
-      );
+      assert.deepEqual(guard.reserve({ method: "POST", pathname: "/1", idempotencyKey: "k1" }), {
+        status: "duplicate",
+      });
+      assert.deepEqual(guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }), {
+        status: "duplicate",
+      });
       assert.equal(guard.snapshot().activeEntries, 2);
       assert.equal(guard.snapshot().cacheFull, 1);
       assert.equal(guard.snapshot().deduplicated, 2);
@@ -284,20 +259,38 @@ describe("write-guard unit tests", () => {
       let now = 0;
       const guard = new IdempotencyGuard({ maxEntries: 2, ttlMs: 1_000, clock: () => now });
 
-      assert.equal(guard.reserve({ method: "POST", pathname: "/1", idempotencyKey: "k1" }).status, "reserved");
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/1", idempotencyKey: "k1" }).status,
+        "reserved",
+      );
       now = 500;
-      assert.equal(guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status, "reserved");
-      assert.equal(guard.reserve({ method: "POST", pathname: "/3", idempotencyKey: "k3" }).status, "cache_full");
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status,
+        "reserved",
+      );
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/3", idempotencyKey: "k3" }).status,
+        "cache_full",
+      );
 
       // At t=1000, entry 1 has expired while entry 2 is still active
       now = 1_000;
-      assert.equal(guard.reserve({ method: "POST", pathname: "/3", idempotencyKey: "k3" }).status, "reserved");
-      assert.equal(guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status, "duplicate");
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/3", idempotencyKey: "k3" }).status,
+        "reserved",
+      );
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status,
+        "duplicate",
+      );
       assert.equal(guard.snapshot().activeEntries, 2);
 
       // At t=1500, entry 2 expires and can be re-reserved
       now = 1_500;
-      assert.equal(guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status, "reserved");
+      assert.equal(
+        guard.reserve({ method: "POST", pathname: "/2", idempotencyKey: "k2" }).status,
+        "reserved",
+      );
     });
 
     it("allows retry after pre-transmit release(token) and blocks duplicate when not released until TTL", () => {
@@ -631,7 +624,11 @@ describe("write-guard proxy integration tests", () => {
     for (let i = 0; i < 4; i += 1) {
       const resp = await sendRaw(adminPort, rawAttack);
       const statusLine = resp.split("\r\n")[0] ?? "";
-      assert.match(statusLine, /^HTTP\/1\.1 400 /, `Attempt ${i + 1} expected 400, got ${statusLine}`);
+      assert.match(
+        statusLine,
+        /^HTTP\/1\.1 400 /,
+        `Attempt ${i + 1} expected 400, got ${statusLine}`,
+      );
     }
   });
 
@@ -858,7 +855,10 @@ describe("write-guard proxy integration tests", () => {
 
     // Drain blocker and queued item
     releaseBlocker();
-    await waitFor(() => proxy.getMetrics().shadow.inFlight === 0 && proxy.getMetrics().shadow.currentDepth === 0);
+    await waitFor(
+      () =>
+        proxy.getMetrics().shadow.inFlight === 0 && proxy.getMetrics().shadow.currentDepth === 0,
+    );
 
     // Retry with the exact same Idempotency-Key must now reach candidate!
     const retryRes = await httpRequest({

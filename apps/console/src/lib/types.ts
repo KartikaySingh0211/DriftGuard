@@ -13,24 +13,11 @@ export const MIGRATION_STATUSES = [
   "completed",
 ] as const;
 
-export const HTTP_METHODS = [
-  "GET",
-  "HEAD",
-  "OPTIONS",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-] as const;
+export const HTTP_METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const TRAFFIC_MODES = ["shadow", "canary"] as const;
 
-export const SIDE_EFFECT_MODES = [
-  "isolated",
-  "dry_run",
-  "mocked",
-  "live_canary",
-] as const;
+export const SIDE_EFFECT_MODES = ["isolated", "dry_run", "mocked", "live_canary"] as const;
 
 export const PARITY_STATUSES = [
   "pending",

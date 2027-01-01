@@ -17,9 +17,7 @@ import {
   UUID_PATTERN,
 } from "@driftguard/contracts";
 
-export const CONTROL_PLANE_CONFIG: unique symbol = Symbol(
-  "DRIFTGUARD_CONTROL_PLANE_CONFIG",
-);
+export const CONTROL_PLANE_CONFIG: unique symbol = Symbol("DRIFTGUARD_CONTROL_PLANE_CONFIG");
 
 export const MIN_HMAC_SECRET_LENGTH = 16 as const;
 export const MAX_HMAC_SECRET_LENGTH = 512 as const;
@@ -48,10 +46,7 @@ export type PrincipalScope = (typeof PRINCIPAL_SCOPES)[number];
 
 const PRINCIPAL_SCOPE_SET: ReadonlySet<string> = new Set(PRINCIPAL_SCOPES);
 
-export const DEFAULT_HMAC_SCOPES: readonly PrincipalScope[] = Object.freeze([
-  "ingest",
-  "read",
-]);
+export const DEFAULT_HMAC_SCOPES: readonly PrincipalScope[] = Object.freeze(["ingest", "read"]);
 
 const ALLOWED_HMAC_SCOPE_SET: ReadonlySet<string> = new Set(DEFAULT_HMAC_SCOPES);
 
@@ -212,9 +207,7 @@ function assertNoPrototypePollution(root: unknown, label: string): void {
 
     for (const key of Object.getOwnPropertyNames(current)) {
       if (PROTOTYPE_POLLUTION_KEYS.has(key)) {
-        throw new ControlPlaneConfigError(
-          `${label} contains forbidden prototype-pollution key.`,
-        );
+        throw new ControlPlaneConfigError(`${label} contains forbidden prototype-pollution key.`);
       }
     }
 
@@ -241,15 +234,8 @@ function validateIntInRange(
   if (value === undefined) {
     return fallback;
   }
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
-  ) {
-    throw new ControlPlaneConfigError(
-      `${name} must be an integer between ${min} and ${max}.`,
-    );
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new ControlPlaneConfigError(`${name} must be an integer between ${min} and ${max}.`);
   }
   return value;
 }
@@ -265,9 +251,7 @@ function validateMigrationIds(raw: unknown, label: string): readonly string[] {
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
     if (typeof item !== "string") {
-      throw new ControlPlaneConfigError(
-        `${label}.migrationIds[${i}] must be a string.`,
-      );
+      throw new ControlPlaneConfigError(`${label}.migrationIds[${i}] must be a string.`);
     }
     if (item === "*") {
       if (!seen.has("*")) {
@@ -277,9 +261,7 @@ function validateMigrationIds(raw: unknown, label: string): readonly string[] {
       continue;
     }
     if (!UUID_PATTERN.test(item)) {
-      throw new ControlPlaneConfigError(
-        `${label}.migrationIds[${i}] must be a valid UUID or "*".`,
-      );
+      throw new ControlPlaneConfigError(`${label}.migrationIds[${i}] must be a valid UUID or "*".`);
     }
     const lower = item.toLowerCase();
     if (!seen.has(lower)) {
@@ -313,9 +295,7 @@ function validateScopes(
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
     if (typeof item !== "string" || !allowedScopes.has(item)) {
-      throw new ControlPlaneConfigError(
-        `${label}.scopes[${i}] must be a valid principal scope.`,
-      );
+      throw new ControlPlaneConfigError(`${label}.scopes[${i}] must be a valid principal scope.`);
     }
     if (!seen.has(item)) {
       seen.add(item);
@@ -513,12 +493,7 @@ function validateProxyAdminUrl(
   if (raw === undefined) {
     return undefined;
   }
-  if (
-    typeof raw !== "string" ||
-    raw.length === 0 ||
-    raw !== raw.trim() ||
-    hasAnyControlChar(raw)
-  ) {
+  if (typeof raw !== "string" || raw.length === 0 || raw !== raw.trim() || hasAnyControlChar(raw)) {
     throw new ControlPlaneConfigError(
       "proxyAdminUrl must be a valid http:// or https:// origin without control characters.",
     );
@@ -532,9 +507,7 @@ function validateProxyAdminUrl(
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must use http: or https: protocol.",
-    );
+    throw new ControlPlaneConfigError("proxyAdminUrl must use http: or https: protocol.");
   }
 
   // Reject userinfo (including empty userinfo like http://@host).
@@ -544,69 +517,45 @@ function validateProxyAdminUrl(
   }
   const restAfterScheme = raw.slice(schemeEnd + 3);
   const authorityEnd = restAfterScheme.search(/[/?#]/);
-  const authority =
-    authorityEnd === -1 ? restAfterScheme : restAfterScheme.slice(0, authorityEnd);
-  if (
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    authority.includes("@")
-  ) {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must not contain userinfo credentials.",
-    );
+  const authority = authorityEnd === -1 ? restAfterScheme : restAfterScheme.slice(0, authorityEnd);
+  if (parsed.username !== "" || parsed.password !== "" || authority.includes("@")) {
+    throw new ControlPlaneConfigError("proxyAdminUrl must not contain userinfo credentials.");
   }
 
-  if (
-    raw.includes("?") ||
-    raw.includes("#") ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
+  if (raw.includes("?") || raw.includes("#") || parsed.search !== "" || parsed.hash !== "") {
     throw new ControlPlaneConfigError(
       "proxyAdminUrl must not contain query parameters or fragments.",
     );
   }
 
   if (parsed.pathname !== "/") {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must be an origin URL without a sub-path.",
-    );
+    throw new ControlPlaneConfigError("proxyAdminUrl must be an origin URL without a sub-path.");
   }
 
   if (parsed.port !== "") {
     if (!PORT_DIGITS_PATTERN.test(parsed.port)) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl port must be between 1 and 65535.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl port must be between 1 and 65535.");
     }
     const portNum = Number(parsed.port);
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65_535) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl port must be between 1 and 65535.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl port must be between 1 and 65535.");
     }
   }
 
   const rawHostname = parsed.hostname.toLowerCase();
   if (rawHostname.length === 0 || rawHostname.includes("%")) {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must have a valid non-empty hostname.",
-    );
+    throw new ControlPlaneConfigError("proxyAdminUrl must have a valid non-empty hostname.");
   }
 
   const isBracketedIpv6 = rawHostname.startsWith("[") && rawHostname.endsWith("]");
   const bareHost = isBracketedIpv6 ? rawHostname.slice(1, -1) : rawHostname;
   const hostNoDot = isBracketedIpv6 ? bareHost : bareHost.replace(/\.+$/, "");
   if (hostNoDot.length === 0) {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must have a valid non-empty hostname.",
-    );
+    throw new ControlPlaneConfigError("proxyAdminUrl must have a valid non-empty hostname.");
   }
 
   if (isBlockedMetadataHostname(hostNoDot)) {
-    throw new ControlPlaneConfigError(
-      "proxyAdminUrl must not target cloud metadata endpoints.",
-    );
+    throw new ControlPlaneConfigError("proxyAdminUrl must not target cloud metadata endpoints.");
   }
 
   const ipv4 = isBracketedIpv6 ? null : parseIpv4Octets(hostNoDot);
@@ -622,14 +571,10 @@ function validateProxyAdminUrl(
       );
     }
     if (isBlockedMetadataIpv4(ipv4)) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl must not target cloud metadata endpoints.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl must not target cloud metadata endpoints.");
     }
     if (!allowLinkLocalWebhookForTests && isLinkLocalIpv4(ipv4)) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl must not target link-local addresses.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl must not target link-local addresses.");
     }
   }
 
@@ -641,23 +586,17 @@ function validateProxyAdminUrl(
       );
     }
     if (isBlockedMetadataIpv6(ipv6)) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl must not target cloud metadata endpoints.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl must not target cloud metadata endpoints.");
     }
     if (!allowLinkLocalWebhookForTests && isLinkLocalIpv6(ipv6)) {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl must not target link-local addresses.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl must not target link-local addresses.");
     }
   }
 
   const loopback = isStrictLoopbackHost(hostNoDot, ipv4, ipv6);
   if (!loopback) {
     if (parsed.protocol !== "https:") {
-      throw new ControlPlaneConfigError(
-        "proxyAdminUrl must use https: for non-loopback hosts.",
-      );
+      throw new ControlPlaneConfigError("proxyAdminUrl must use https: for non-loopback hosts.");
     }
     if (!hasToken) {
       throw new ControlPlaneConfigError(
@@ -796,9 +735,7 @@ function normalizeBearerTokens(raw: unknown): readonly NormalizedBearerToken[] {
  * Validate an explicit configuration object and fail closed on missing
  * database URL, missing/disabled auth credentials, or unsafe bounds.
  */
-export function loadControlPlaneConfig(
-  input: ControlPlaneConfigInput,
-): ControlPlaneConfig {
+export function loadControlPlaneConfig(input: ControlPlaneConfigInput): ControlPlaneConfig {
   if (!isPlainObject(input)) {
     throw new ControlPlaneConfigError("Configuration input must be a plain object.");
   }
@@ -808,8 +745,7 @@ export function loadControlPlaneConfig(
     typeof databaseUrl !== "string" ||
     databaseUrl.trim().length === 0 ||
     CONTROL_CHAR_PATTERN.test(databaseUrl) ||
-    (!databaseUrl.startsWith("postgres://") &&
-      !databaseUrl.startsWith("postgresql://"))
+    (!databaseUrl.startsWith("postgres://") && !databaseUrl.startsWith("postgresql://"))
   ) {
     throw new ControlPlaneConfigError(
       "DATABASE_URL must be a valid postgres:// or postgresql:// connection URI.",
@@ -845,9 +781,7 @@ export function loadControlPlaneConfig(
 
   const allowLinkLocalRaw = input["allowLinkLocalWebhookForTests"];
   if (allowLinkLocalRaw !== undefined && typeof allowLinkLocalRaw !== "boolean") {
-    throw new ControlPlaneConfigError(
-      "allowLinkLocalWebhookForTests must be a boolean.",
-    );
+    throw new ControlPlaneConfigError("allowLinkLocalWebhookForTests must be a boolean.");
   }
   const allowLinkLocalWebhookForTests =
     allowLinkLocalRaw ?? CONFIG_DEFAULTS.allowLinkLocalWebhookForTests;
@@ -1013,10 +947,7 @@ export function loadControlPlaneConfig(
   });
 }
 
-function parseOptionalEnvInt(
-  env: NodeJS.ProcessEnv,
-  name: string,
-): number | undefined {
+function parseOptionalEnvInt(env: NodeJS.ProcessEnv, name: string): number | undefined {
   const raw = env[name];
   if (raw === undefined || raw === "") {
     return undefined;
@@ -1031,10 +962,7 @@ function parseOptionalEnvInt(
   return parsed;
 }
 
-function parseOptionalEnvBool(
-  env: NodeJS.ProcessEnv,
-  name: string,
-): boolean | undefined {
+function parseOptionalEnvBool(env: NodeJS.ProcessEnv, name: string): boolean | undefined {
   const raw = env[name];
   if (raw === undefined || raw === "") {
     return undefined;
@@ -1048,10 +976,7 @@ function parseOptionalEnvBool(
   throw new ControlPlaneConfigError(`${name} must be 'true' or 'false'.`);
 }
 
-function parseOptionalEnvJson(
-  env: NodeJS.ProcessEnv,
-  name: string,
-): unknown {
+function parseOptionalEnvJson(env: NodeJS.ProcessEnv, name: string): unknown {
   const raw = env[name];
   if (raw === undefined || raw.trim() === "") {
     return undefined;
@@ -1078,37 +1003,22 @@ export function loadControlPlaneConfigFromEnv(
   return loadControlPlaneConfig({
     databaseUrl,
     hmacKeys: parseOptionalEnvJson(env, "DRIFTGUARD_HMAC_KEYS_JSON") as
-      | readonly HmacKeyConfig[]
-      | undefined,
-    bearerTokens: parseOptionalEnvJson(
-      env,
-      "DRIFTGUARD_BEARER_TOKEN_HASHES_JSON",
-    ) as readonly BearerTokenConfig[] | undefined,
+      readonly HmacKeyConfig[] | undefined,
+    bearerTokens: parseOptionalEnvJson(env, "DRIFTGUARD_BEARER_TOKEN_HASHES_JSON") as
+      readonly BearerTokenConfig[] | undefined,
     host: env["DRIFTGUARD_HOST"],
     port: parseOptionalEnvInt(env, "DRIFTGUARD_PORT"),
     dbPoolMax: parseOptionalEnvInt(env, "DRIFTGUARD_DB_POOL_MAX"),
     dbIdleTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_DB_IDLE_TIMEOUT_MS"),
-    dbConnectionTimeoutMs: parseOptionalEnvInt(
-      env,
-      "DRIFTGUARD_DB_CONNECTION_TIMEOUT_MS",
-    ),
-    dbStatementTimeoutMs: parseOptionalEnvInt(
-      env,
-      "DRIFTGUARD_DB_STATEMENT_TIMEOUT_MS",
-    ),
-    dbIdleInTransactionTimeoutMs: parseOptionalEnvInt(
-      env,
-      "DRIFTGUARD_DB_IDLE_IN_TX_TIMEOUT_MS",
-    ),
+    dbConnectionTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_DB_CONNECTION_TIMEOUT_MS"),
+    dbStatementTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_DB_STATEMENT_TIMEOUT_MS"),
+    dbIdleInTransactionTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_DB_IDLE_IN_TX_TIMEOUT_MS"),
     dbLockTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_DB_LOCK_TIMEOUT_MS"),
     rateLimitPreAuthPerMinute: parseOptionalEnvInt(
       env,
       "DRIFTGUARD_RATE_LIMIT_PRE_AUTH_PER_MINUTE",
     ),
-    rateLimitAuthPerMinute: parseOptionalEnvInt(
-      env,
-      "DRIFTGUARD_RATE_LIMIT_AUTH_PER_MINUTE",
-    ),
+    rateLimitAuthPerMinute: parseOptionalEnvInt(env, "DRIFTGUARD_RATE_LIMIT_AUTH_PER_MINUTE"),
     rateLimitMaxKeys: parseOptionalEnvInt(env, "DRIFTGUARD_RATE_LIMIT_MAX_KEYS"),
     healthCacheTtlMs: parseOptionalEnvInt(env, "DRIFTGUARD_HEALTH_CACHE_TTL_MS"),
     trustProxy: parseOptionalEnvBool(env, "DRIFTGUARD_TRUST_PROXY"),
@@ -1119,17 +1029,10 @@ export function loadControlPlaneConfigFromEnv(
     maxHeadersCount: parseOptionalEnvInt(env, "DRIFTGUARD_MAX_HEADERS_COUNT"),
     maxSkewSeconds: parseOptionalEnvInt(env, "DRIFTGUARD_HMAC_MAX_SKEW_SECONDS"),
     proxyAdminUrl:
-      env["DRIFTGUARD_PROXY_ADMIN_URL"] === ""
-        ? undefined
-        : env["DRIFTGUARD_PROXY_ADMIN_URL"],
+      env["DRIFTGUARD_PROXY_ADMIN_URL"] === "" ? undefined : env["DRIFTGUARD_PROXY_ADMIN_URL"],
     proxyAdminToken:
-      env["DRIFTGUARD_PROXY_ADMIN_TOKEN"] === ""
-        ? undefined
-        : env["DRIFTGUARD_PROXY_ADMIN_TOKEN"],
-    proxyWebhookTimeoutMs: parseOptionalEnvInt(
-      env,
-      "DRIFTGUARD_PROXY_WEBHOOK_TIMEOUT_MS",
-    ),
+      env["DRIFTGUARD_PROXY_ADMIN_TOKEN"] === "" ? undefined : env["DRIFTGUARD_PROXY_ADMIN_TOKEN"],
+    proxyWebhookTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_PROXY_WEBHOOK_TIMEOUT_MS"),
     gateEvalIntervalMs: parseOptionalEnvInt(env, "DRIFTGUARD_GATE_EVAL_INTERVAL_MS"),
   });
 }

@@ -4,15 +4,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  estimatePgJsonbByteLength,
-  validateIngestionBatch,
-} from "@driftguard/contracts";
-import {
-  DiffConfigError,
-  compareResponses,
-  diffJsonValues,
-} from "../dist/index.js";
+import { estimatePgJsonbByteLength, validateIngestionBatch } from "@driftguard/contracts";
+import { DiffConfigError, compareResponses, diffJsonValues } from "../dist/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
@@ -119,11 +112,11 @@ describe("deterministic semantic comparisons", () => {
     const reordered = compareResponses({
       baseline: {
         status: 200,
-        body: { z: 1, B: 2, a: 3, "0": 4 },
+        body: { z: 1, B: 2, a: 3, 0: 4 },
       },
       candidate: {
         status: 200,
-        body: { a: 3, "0": 4, z: 1, B: 2 },
+        body: { a: 3, 0: 4, z: 1, B: 2 },
       },
     });
     assert.equal(reordered.parityStatus, "match");
@@ -133,11 +126,11 @@ describe("deterministic semantic comparisons", () => {
     const diffOrder = compareResponses({
       baseline: {
         status: 200,
-        body: { z: 1, B: 2, a: 3, "0": 4 },
+        body: { z: 1, B: 2, a: 3, 0: 4 },
       },
       candidate: {
         status: 200,
-        body: { a: 30, "0": 40, z: 10, B: 20 },
+        body: { a: 30, 0: 40, z: 10, B: 20 },
       },
     });
     assert.equal(diffOrder.parityStatus, "mismatch");
@@ -572,7 +565,11 @@ describe("security, redaction, preview bounds & fail-closed guards", () => {
       "dbuser:superSecretPass99",
       "superSecretPass99",
     ]) {
-      assert.equal(serialized.includes(forbidden), false, `Leaked sensitive material: ${forbidden}`);
+      assert.equal(
+        serialized.includes(forbidden),
+        false,
+        `Leaked sensitive material: ${forbidden}`,
+      );
     }
   });
 
@@ -587,7 +584,10 @@ describe("security, redaction, preview bounds & fail-closed guards", () => {
     assert.equal(res.parityStatus, "mismatch");
     const preview = res.diffSummary.entries[0].baseline;
     assert.equal(typeof preview, "string");
-    assert.ok(preview.length <= 8, `Expected preview length <= 8, got ${preview.length}: ${preview}`);
+    assert.ok(
+      preview.length <= 8,
+      `Expected preview length <= 8, got ${preview.length}: ${preview}`,
+    );
     assert.equal(preview.includes("SYNTH"), false);
     assert.equal(preview.includes("Bearer"), false);
     assert.equal(preview.includes("DO"), false);
@@ -767,7 +767,11 @@ describe("security, redaction, preview bounds & fail-closed guards", () => {
         baseline: { status: 200, body: { v: val } },
         candidate: { status: 200, body: { v: val } },
       });
-      assert.equal(res.parityStatus, "error", `Expected error for ${Object.prototype.toString.call(val)}`);
+      assert.equal(
+        res.parityStatus,
+        "error",
+        `Expected error for ${Object.prototype.toString.call(val)}`,
+      );
       assert.equal(res.driftDetected, true);
       assert.equal(res.diffSummary.errorCode, "INTERNAL_ERROR");
     }

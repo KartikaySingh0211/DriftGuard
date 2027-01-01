@@ -36,15 +36,12 @@ export function ConfirmDialog({
     }
 
     previousFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusTimer = window.setTimeout(() => {
       const container = dialogRef.current;
       if (!container) return;
-      const firstFocusable =
-        container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      const firstFocusable = container.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       if (firstFocusable) {
         firstFocusable.focus();
       } else {
@@ -60,9 +57,7 @@ export function ConfirmDialog({
       }
       const container = dialogRef.current;
       if (event.key === "Tab" && container) {
-        const focusables = Array.from(
-          container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
+        const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
         if (focusables.length === 0) {
           event.preventDefault();
           container.focus();
@@ -120,9 +115,7 @@ export function ConfirmDialog({
           <div className="space-y-1">
             <h2
               id={titleId}
-              className={`text-base font-semibold ${
-                danger ? "text-rose-200" : "text-slate-100"
-              }`}
+              className={`text-base font-semibold ${danger ? "text-rose-200" : "text-slate-100"}`}
             >
               {title}
             </h2>

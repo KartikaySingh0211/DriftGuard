@@ -75,7 +75,9 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
     await db.exec("BEGIN");
     try {
       await db.query("SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)", [traceKey]);
-      await db.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", [runtimeSide]);
+      await db.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", [
+        runtimeSide,
+      ]);
       await sqlFn();
       await db.exec("COMMIT");
     } catch (err) {
@@ -102,7 +104,7 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
     // Case 2: UPDATE with decimal 123.50 -> 123.5, false, unicode/quotes/backslashes/newlines
     const trace2 = "dg-pg-parity-update-02";
     const trickyStatus = 'café "quoted" \\slash\nnewline\t✓';
-    const meta2 = { k2: [0, -5, "line1\nline2", "a\"b\\c"], k1: { inner: "日本語" } };
+    const meta2 = { k2: [0, -5, "line1\nline2", 'a"b\\c'], k1: { inner: "日本語" } };
     await runWithGucs(trace2, "candidate", async () => {
       await db.query(
         "UPDATE public.orders SET status = $2, total = $3, paid = $4, meta = $5::jsonb WHERE id = $1",
@@ -205,7 +207,15 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
     await runWithGucs("dg-pg-pii-excl-0001", "baseline", async () => {
       await db.query(
         "INSERT INTO public.orders (id, status, total, paid, note, meta, email) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
-        [100, "ok", "99.95", true, hugeNoteSentinel, JSON.stringify({ tier: "gold" }), hugeEmailSentinel],
+        [
+          100,
+          "ok",
+          "99.95",
+          true,
+          hugeNoteSentinel,
+          JSON.stringify({ tier: "gold" }),
+          hugeEmailSentinel,
+        ],
       );
     });
 
@@ -268,8 +278,12 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
     notifications = [];
 
     await db.exec("BEGIN");
-    await db.query("SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)", ["dg-pg-rollback-0001"]);
-    await db.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", ["baseline"]);
+    await db.query("SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)", [
+      "dg-pg-rollback-0001",
+    ]);
+    await db.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", [
+      "baseline",
+    ]);
     await db.query(
       "INSERT INTO public.orders (id, status, total, paid, note, meta, email) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)",
       [300, "rolled-back", "50.00", true, "n", "{}", "rb@example.org"],
@@ -297,7 +311,9 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
       await db.query("INSERT INTO public.orders_before_test (id, status) VALUES (1, 'ok')");
     });
 
-    const rowCheck = await db.query("SELECT id, status FROM public.orders_before_test WHERE id = 1");
+    const rowCheck = await db.query(
+      "SELECT id, status FROM public.orders_before_test WHERE id = 1",
+    );
     assert.deepEqual(rowCheck.rows, [{ id: 1, status: "ok" }]);
     await sleep(100);
     assert.equal(notifications.length, 0);
@@ -314,7 +330,9 @@ describe("PostgreSQL row_fingerprint_emitter trigger hook (PGlite)", () => {
       );
     });
 
-    const rowCheck = await db.query("SELECT jsonb_array_length(meta) AS len FROM public.orders WHERE id = 5001");
+    const rowCheck = await db.query(
+      "SELECT jsonb_array_length(meta) AS len FROM public.orders WHERE id = 5001",
+    );
     assert.equal(rowCheck.rows[0].len, 5001);
     await sleep(100);
     assert.equal(notifications.length, 0);

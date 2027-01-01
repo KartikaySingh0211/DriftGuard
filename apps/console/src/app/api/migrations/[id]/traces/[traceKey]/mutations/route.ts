@@ -40,17 +40,9 @@ export async function GET(
       requestId,
     );
   }
-  const query = parseAllowlistedSearchParams(
-    req.nextUrl.searchParams,
-    EMPTY_QUERY,
-  );
+  const query = parseAllowlistedSearchParams(req.nextUrl.searchParams, EMPTY_QUERY);
   if (!query.ok) {
-    return jsonErrorResponse(
-      query.httpStatus,
-      query.errorCode,
-      query.message,
-      requestId,
-    );
+    return jsonErrorResponse(query.httpStatus, query.errorCode, query.message, requestId);
   }
 
   const cfg = requireConfig(requestId);

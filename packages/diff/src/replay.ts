@@ -49,12 +49,7 @@ export const MAX_FIXTURE_JSON_NODES = MAX_SAFETY_SCAN_NODES;
 
 const CASE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
-const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
-  "schemaVersion",
-  "name",
-  "defaults",
-  "cases",
-]);
+const TOP_LEVEL_KEYS: ReadonlySet<string> = new Set(["schemaVersion", "name", "defaults", "cases"]);
 
 const CASE_KEYS: ReadonlySet<string> = new Set([
   "id",
@@ -117,10 +112,7 @@ function scrubReportText(value: string): string {
 
 function assertSafeFilePath(filePath: string, label: string): void {
   if (typeof filePath !== "string" || filePath.length === 0) {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      `${label} path must be a non-empty string.`,
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", `${label} path must be a non-empty string.`);
   }
   if (filePath.includes("\0") || CONTROL_CHAR_PATTERN.test(filePath)) {
     throw new DiffConfigError(
@@ -155,10 +147,7 @@ function assertStrictObject(
       continue;
     }
     if (!allowedKeys.has(key)) {
-      throw new DiffConfigError(
-        "INVALID_FIXTURE",
-        `${label} contains an unexpected property.`,
-      );
+      throw new DiffConfigError("INVALID_FIXTURE", `${label} contains an unexpected property.`);
     }
   }
   return obj;
@@ -169,9 +158,7 @@ function assertStrictObject(
  * maximum nesting depth, and total visited node count.
  */
 function scanParsedJsonSafety(root: unknown): void {
-  const stack: Array<{ value: unknown; depth: number }> = [
-    { value: root, depth: 0 },
-  ];
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
   let nodes = 0;
 
   while (stack.length > 0) {
@@ -226,10 +213,7 @@ function scanParsedJsonSafety(root: unknown): void {
       const rec = val as Record<string, unknown>;
       for (let i = 0; i < names.length; i += 1) {
         const name = names[i];
-        if (
-          name !== undefined &&
-          Object.prototype.propertyIsEnumerable.call(rec, name)
-        ) {
+        if (name !== undefined && Object.prototype.propertyIsEnumerable.call(rec, name)) {
           if (nodes + stack.length >= MAX_FIXTURE_JSON_NODES) {
             throw new DiffConfigError(
               "LIMIT_EXCEEDED",
@@ -243,10 +227,7 @@ function scanParsedJsonSafety(root: unknown): void {
   }
 }
 
-function validateResponseSide(
-  raw: unknown,
-  label: string,
-): ResponseSideInput {
+function validateResponseSide(raw: unknown, label: string): ResponseSideInput {
   const obj = assertStrictObject(raw, SIDE_KEYS, label);
   const status = obj["status"];
   if (
@@ -267,10 +248,7 @@ function validateResponseSide(
   return { status };
 }
 
-function validateDbMutations(
-  raw: unknown,
-  label: string,
-): readonly DbMutationSummaryInput[] {
+function validateDbMutations(raw: unknown, label: string): readonly DbMutationSummaryInput[] {
   if (!Array.isArray(raw)) {
     throw new DiffConfigError("INVALID_FIXTURE", `${label} must be an array.`);
   }
@@ -331,10 +309,7 @@ function validateDbMutations(
 function validateExpectation(raw: unknown, label: string): ReplayExpectation {
   const obj = assertStrictObject(raw, EXPECT_KEYS, label);
   const parityStatus = obj["parityStatus"];
-  if (
-    typeof parityStatus !== "string" ||
-    !OUTPUT_PARITY_STATUS_SET.has(parityStatus)
-  ) {
+  if (typeof parityStatus !== "string" || !OUTPUT_PARITY_STATUS_SET.has(parityStatus)) {
     throw new DiffConfigError(
       "INVALID_FIXTURE",
       `${label}.parityStatus must be one of match, mismatch, error, baseline_only, candidate_only.`,
@@ -342,10 +317,7 @@ function validateExpectation(raw: unknown, label: string): ReplayExpectation {
   }
   const driftDetected = obj["driftDetected"];
   if (typeof driftDetected !== "boolean") {
-    throw new DiffConfigError(
-      "INVALID_FIXTURE",
-      `${label}.driftDetected must be a boolean.`,
-    );
+    throw new DiffConfigError("INVALID_FIXTURE", `${label}.driftDetected must be a boolean.`);
   }
 
   const expectation: ReplayExpectation = {
@@ -404,11 +376,7 @@ function validateExpectation(raw: unknown, label: string): ReplayExpectation {
 
   if (obj["maxEntries"] !== undefined) {
     const maxEntries = obj["maxEntries"];
-    if (
-      typeof maxEntries !== "number" ||
-      !Number.isInteger(maxEntries) ||
-      maxEntries < 0
-    ) {
+    if (typeof maxEntries !== "number" || !Number.isInteger(maxEntries) || maxEntries < 0) {
       throw new DiffConfigError(
         "INVALID_FIXTURE",
         `${label}.maxEntries must be a non-negative integer.`,
@@ -420,10 +388,7 @@ function validateExpectation(raw: unknown, label: string): ReplayExpectation {
   if (obj["expectTruncated"] !== undefined) {
     const expectTruncated = obj["expectTruncated"];
     if (typeof expectTruncated !== "boolean") {
-      throw new DiffConfigError(
-        "INVALID_FIXTURE",
-        `${label}.expectTruncated must be a boolean.`,
-      );
+      throw new DiffConfigError("INVALID_FIXTURE", `${label}.expectTruncated must be a boolean.`);
     }
     expectation.expectTruncated = expectTruncated;
   }
@@ -435,10 +400,7 @@ function validateFixtureSetObject(raw: unknown): ReplayFixtureSet {
   const root = assertStrictObject(raw, TOP_LEVEL_KEYS, "Fixture set");
 
   if (root["schemaVersion"] !== "1.0.0") {
-    throw new DiffConfigError(
-      "INVALID_FIXTURE",
-      "Fixture set schemaVersion must be '1.0.0'.",
-    );
+    throw new DiffConfigError("INVALID_FIXTURE", "Fixture set schemaVersion must be '1.0.0'.");
   }
 
   const name = root["name"];
@@ -463,10 +425,7 @@ function validateFixtureSetObject(raw: unknown): ReplayFixtureSet {
 
   const rawCases = root["cases"];
   if (!Array.isArray(rawCases)) {
-    throw new DiffConfigError(
-      "INVALID_FIXTURE",
-      "Fixture set cases must be an array.",
-    );
+    throw new DiffConfigError("INVALID_FIXTURE", "Fixture set cases must be an array.");
   }
   if (rawCases.length === 0 || rawCases.length > MAX_FIXTURE_CASES) {
     throw new DiffConfigError(
@@ -504,11 +463,7 @@ function validateFixtureSetObject(raw: unknown): ReplayFixtureSet {
 
     if (cObj["description"] !== undefined) {
       const desc = cObj["description"];
-      if (
-        typeof desc !== "string" ||
-        desc.length > 512 ||
-        CONTROL_CHAR_PATTERN.test(desc)
-      ) {
+      if (typeof desc !== "string" || desc.length > 512 || CONTROL_CHAR_PATTERN.test(desc)) {
         throw new DiffConfigError(
           "INVALID_FIXTURE",
           `${label}.description must be a string (<= 512 chars, no control chars).`,
@@ -518,22 +473,13 @@ function validateFixtureSetObject(raw: unknown): ReplayFixtureSet {
     }
 
     if (cObj["baseline"] !== undefined) {
-      parsedCase.baseline = validateResponseSide(
-        cObj["baseline"],
-        `${label}.baseline`,
-      );
+      parsedCase.baseline = validateResponseSide(cObj["baseline"], `${label}.baseline`);
     }
     if (cObj["candidate"] !== undefined) {
-      parsedCase.candidate = validateResponseSide(
-        cObj["candidate"],
-        `${label}.candidate`,
-      );
+      parsedCase.candidate = validateResponseSide(cObj["candidate"], `${label}.candidate`);
     }
     if (cObj["dbMutations"] !== undefined) {
-      parsedCase.dbMutations = validateDbMutations(
-        cObj["dbMutations"],
-        `${label}.dbMutations`,
-      );
+      parsedCase.dbMutations = validateDbMutations(cObj["dbMutations"], `${label}.dbMutations`);
     }
     if (cObj["config"] !== undefined) {
       normalizeDiffConfig(cObj["config"] as DiffConfig);
@@ -565,23 +511,14 @@ export function loadReplayFixtureFile(filePath: string): ReplayFixtureSet {
   try {
     lstat = fs.lstatSync(resolvedPath);
   } catch {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Unable to inspect fixture file.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Unable to inspect fixture file.");
   }
 
   if (lstat.isSymbolicLink()) {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Fixture path must not be a symbolic link.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Fixture path must not be a symbolic link.");
   }
   if (!lstat.isFile()) {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Fixture path must refer to a regular file.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Fixture path must refer to a regular file.");
   }
 
   const noFollow = fs.constants.O_NOFOLLOW ?? 0;
@@ -589,20 +526,14 @@ export function loadReplayFixtureFile(filePath: string): ReplayFixtureSet {
   try {
     fd = fs.openSync(resolvedPath, fs.constants.O_RDONLY | noFollow);
   } catch {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Unable to open fixture file safely.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Unable to open fixture file safely.");
   }
 
   let buffer: Buffer;
   try {
     const fstat = fs.fstatSync(fd);
     if (!fstat.isFile()) {
-      throw new DiffConfigError(
-        "FIXTURE_IO_ERROR",
-        "Fixture descriptor is not a regular file.",
-      );
+      throw new DiffConfigError("FIXTURE_IO_ERROR", "Fixture descriptor is not a regular file.");
     }
     if (fstat.size > MAX_FIXTURE_FILE_BYTES) {
       throw new DiffConfigError(
@@ -642,20 +573,14 @@ export function loadReplayFixtureFile(filePath: string): ReplayFixtureSet {
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
   } catch {
-    throw new DiffConfigError(
-      "INVALID_FIXTURE",
-      "Fixture file is not valid UTF-8.",
-    );
+    throw new DiffConfigError("INVALID_FIXTURE", "Fixture file is not valid UTF-8.");
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new DiffConfigError(
-      "INVALID_FIXTURE",
-      "Fixture file contains invalid JSON.",
-    );
+    throw new DiffConfigError("INVALID_FIXTURE", "Fixture file contains invalid JSON.");
   }
 
   scanParsedJsonSafety(parsed);
@@ -682,9 +607,7 @@ function mergeConfigs(
 /**
  * Execute all cases in a validated replay fixture set deterministically.
  */
-export function runReplayFixtureSet(
-  fixtureSet: ReplayFixtureSet,
-): ReplayReport {
+export function runReplayFixtureSet(fixtureSet: ReplayFixtureSet): ReplayReport {
   scanParsedJsonSafety(fixtureSet);
   const validated = validateFixtureSetObject(fixtureSet);
 
@@ -710,14 +633,10 @@ export function runReplayFixtureSet(
     const exp = fixtureCase.expect;
 
     if (actual.parityStatus !== exp.parityStatus) {
-      failures.push(
-        `parityStatus expected '${exp.parityStatus}', got '${actual.parityStatus}'`,
-      );
+      failures.push(`parityStatus expected '${exp.parityStatus}', got '${actual.parityStatus}'`);
     }
     if (actual.driftDetected !== exp.driftDetected) {
-      failures.push(
-        `driftDetected expected '${exp.driftDetected}', got '${actual.driftDetected}'`,
-      );
+      failures.push(`driftDetected expected '${exp.driftDetected}', got '${actual.driftDetected}'`);
     }
 
     if (exp.expectedDiffKinds !== undefined) {
@@ -735,26 +654,18 @@ export function runReplayFixtureSet(
       for (let s = 0; s < exp.expectedStrippedPaths.length; s += 1) {
         const expectedPath = exp.expectedStrippedPaths[s];
         if (expectedPath !== undefined && !actualStripped.has(expectedPath)) {
-          failures.push(
-            `missing expected stripped path '${scrubReportText(expectedPath)}'`,
-          );
+          failures.push(`missing expected stripped path '${scrubReportText(expectedPath)}'`);
         }
       }
     }
 
-    if (
-      exp.maxEntries !== undefined &&
-      actual.diffSummary.entries.length > exp.maxEntries
-    ) {
+    if (exp.maxEntries !== undefined && actual.diffSummary.entries.length > exp.maxEntries) {
       failures.push(
         `entries length ${actual.diffSummary.entries.length} exceeded expected maxEntries ${exp.maxEntries}`,
       );
     }
 
-    if (
-      exp.expectTruncated !== undefined &&
-      actual.diffSummary.truncated !== exp.expectTruncated
-    ) {
+    if (exp.expectTruncated !== undefined && actual.diffSummary.truncated !== exp.expectTruncated) {
       failures.push(
         `truncated expected '${exp.expectTruncated}', got '${actual.diffSummary.truncated}'`,
       );
@@ -792,10 +703,7 @@ export function runReplayFixtureSet(
 /**
  * Format a replay report deterministically as scrubbed text or JSON.
  */
-export function formatReplayReport(
-  report: ReplayReport,
-  format: ReplayReportFormat,
-): string {
+export function formatReplayReport(report: ReplayReport, format: ReplayReportFormat): string {
   const scrubbedCases: ReplayCaseResult[] = report.cases.map((c) => ({
     id: scrubReportText(c.id),
     passed: c.passed,
@@ -853,10 +761,7 @@ function pathsAlias(outPath: string, inputPath: string): boolean {
   }
 
   // Normalize Windows case-insensitivity on resolved path comparison as well.
-  if (
-    process.platform === "win32" &&
-    resolvedOut.toLowerCase() === resolvedIn.toLowerCase()
-  ) {
+  if (process.platform === "win32" && resolvedOut.toLowerCase() === resolvedIn.toLowerCase()) {
     return true;
   }
 
@@ -869,10 +774,7 @@ function pathsAlias(outPath: string, inputPath: string): boolean {
     if (canonicalOut === canonicalIn) {
       return true;
     }
-    if (
-      process.platform === "win32" &&
-      canonicalOut.toLowerCase() === canonicalIn.toLowerCase()
-    ) {
+    if (process.platform === "win32" && canonicalOut.toLowerCase() === canonicalIn.toLowerCase()) {
       return true;
     }
   } catch {
@@ -898,11 +800,7 @@ function pathsAlias(outPath: string, inputPath: string): boolean {
  * in the destination directory + `renameSync`. Rejects aliasing the input file,
  * symlinks, directories, and special files.
  */
-export function writeReportSafely(
-  outPath: string,
-  content: string,
-  inputPath?: string,
-): void {
+export function writeReportSafely(outPath: string, content: string, inputPath?: string): void {
   assertSafeFilePath(outPath, "Output");
 
   const resolvedOut = path.resolve(outPath);
@@ -919,19 +817,13 @@ export function writeReportSafely(
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code !== "ENOENT") {
-      throw new DiffConfigError(
-        "FIXTURE_IO_ERROR",
-        "Unable to inspect output path.",
-      );
+      throw new DiffConfigError("FIXTURE_IO_ERROR", "Unable to inspect output path.");
     }
   }
 
   if (existingStat !== undefined) {
     if (existingStat.isSymbolicLink()) {
-      throw new DiffConfigError(
-        "FIXTURE_IO_ERROR",
-        "Output path must not be a symbolic link.",
-      );
+      throw new DiffConfigError("FIXTURE_IO_ERROR", "Output path must not be a symbolic link.");
     }
     if (!existingStat.isFile()) {
       throw new DiffConfigError(
@@ -954,10 +846,7 @@ export function writeReportSafely(
       0o600,
     );
   } catch {
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Unable to create temporary output file safely.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Unable to create temporary output file safely.");
   }
 
   try {
@@ -986,9 +875,6 @@ export function writeReportSafely(
     } catch {
       // Ignore unlink error during cleanup.
     }
-    throw new DiffConfigError(
-      "FIXTURE_IO_ERROR",
-      "Failed to write replay report atomically.",
-    );
+    throw new DiffConfigError("FIXTURE_IO_ERROR", "Failed to write replay report atomically.");
   }
 }

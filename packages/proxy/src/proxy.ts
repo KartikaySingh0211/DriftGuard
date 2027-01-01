@@ -105,9 +105,7 @@ function createUpstreamAgent(
     maxFreeSockets,
     timeout: timeoutMs,
   };
-  return upstream.protocol === "https:"
-    ? new https.Agent(options)
-    : new http.Agent(options);
+  return upstream.protocol === "https:" ? new https.Agent(options) : new http.Agent(options);
 }
 
 function sendSafeJson(
@@ -140,12 +138,7 @@ function sendErrorAndCloseIfMidUpload(
 ): void {
   const midUpload = !req.readableEnded;
   if (!res.headersSent) {
-    sendSafeJson(
-      res,
-      status,
-      payload,
-      midUpload ? { connection: "close" } : undefined,
-    );
+    sendSafeJson(res, status, payload, midUpload ? { connection: "close" } : undefined);
   } else if (!res.writableEnded && !res.destroyed) {
     res.destroy();
   }
@@ -160,7 +153,9 @@ function sendErrorAndCloseIfMidUpload(
   }
 }
 
-function sendSafeClientError(socket: Socket | { writable: boolean; write: (d: string) => boolean; destroy: () => void }): void {
+function sendSafeClientError(
+  socket: Socket | { writable: boolean; write: (d: string) => boolean; destroy: () => void },
+): void {
   try {
     if (socket.writable) {
       const body = '{"errorCode":"INVALID_PAYLOAD","message":"Malformed HTTP request"}';
@@ -218,9 +213,7 @@ function sanitizeActorHeader(raw: string | string[] | undefined): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     return "admin";
   }
-  const cleaned = redactStringValue(value)
-    .value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ")
-    .trim();
+  const cleaned = redactStringValue(value).value.replace(CONTROL_CHAR_GLOBAL_PATTERN, " ").trim();
   return cleaned.length === 0 ? "admin" : cleaned.slice(0, 128);
 }
 
@@ -229,7 +222,12 @@ function readBoundedJsonBody(
   maxBytes: number,
 ): Promise<
   | { ok: true; value: unknown }
-  | { ok: false; status: 400 | 413; errorCode: "INVALID_PAYLOAD" | "PAYLOAD_TOO_LARGE"; message: string }
+  | {
+      ok: false;
+      status: 400 | 413;
+      errorCode: "INVALID_PAYLOAD" | "PAYLOAD_TOO_LARGE";
+      message: string;
+    }
 > {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
@@ -239,7 +237,12 @@ function readBoundedJsonBody(
     const finish = (
       result:
         | { ok: true; value: unknown }
-        | { ok: false; status: 400 | 413; errorCode: "INVALID_PAYLOAD" | "PAYLOAD_TOO_LARGE"; message: string },
+        | {
+            ok: false;
+            status: 400 | 413;
+            errorCode: "INVALID_PAYLOAD" | "PAYLOAD_TOO_LARGE";
+            message: string;
+          },
     ): void => {
       if (settled) return;
       settled = true;
@@ -305,10 +308,7 @@ function createServerWithLimits(
   config: NormalizedProxyConfig,
   handler: http.RequestListener,
 ): http.Server {
-  const server = http.createServer(
-    { maxHeaderSize: config.maxHeaderSize },
-    handler,
-  );
+  const server = http.createServer({ maxHeaderSize: config.maxHeaderSize }, handler);
   server.headersTimeout = config.headersTimeoutMs;
   server.requestTimeout = config.requestTimeoutMs;
   server.keepAliveTimeout = config.keepAliveTimeoutMs;
@@ -510,10 +510,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
   let closePromise: Promise<void> | undefined;
   let activeShadowCaptureBytes = 0;
 
-  const previewCaptureLimit = Math.min(
-    config.maxCandidateResponseBytes,
-    MAX_BODY_PREVIEW_BYTES,
-  );
+  const previewCaptureLimit = Math.min(config.maxCandidateResponseBytes, MAX_BODY_PREVIEW_BYTES);
 
   function getPolicySnapshot(): PolicySnapshot {
     return Object.freeze({
@@ -535,11 +532,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
   }
 
   function getMetricsSnapshot(): ProxyMetricsSnapshot {
-    return metrics.snapshot(
-      shuttingDown,
-      shadowQueue.snapshot(),
-      traceSink.snapshot(),
-    );
+    return metrics.snapshot(shuttingDown, shadowQueue.snapshot(), traceSink.snapshot());
   }
 
   /**
@@ -568,8 +561,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }
 
     const startMs = performance.now();
-    const requestFn =
-      config.candidate.protocol === "https:" ? https.request : http.request;
+    const requestFn = config.candidate.protocol === "https:" ? https.request : http.request;
 
     // Build candidate headers targeting candidate.host (never leak baseline Host header).
     const headers: Record<string, string | string[]> = { ...inbound.headers };
@@ -785,8 +777,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     capturedAt: string,
   ): void {
     metrics.recordCanaryRequest();
-    const requestFn =
-      config.candidate.protocol === "https:" ? https.request : http.request;
+    const requestFn = config.candidate.protocol === "https:" ? https.request : http.request;
     const headers: Record<string, string | string[]> = { ...inbound.headers };
     headers["host"] = config.candidate.host;
     headers["x-driftguard-trace-key"] = traceKey;
@@ -825,10 +816,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       cleanup();
       sendErrorAndCloseIfMidUpload(req, res, httpStatus, {
         errorCode,
-        message:
-          httpStatus === 504
-            ? "Candidate upstream timed out"
-            : "Candidate upstream error",
+        message: httpStatus === 504 ? "Candidate upstream timed out" : "Candidate upstream error",
         requestId: traceKey,
       });
       const ingestionMethod = asIngestionHttpMethod(inbound.method);
@@ -877,13 +865,9 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
         (upstreamRes) => {
           candRes = upstreamRes;
           const statusCode = upstreamRes.statusCode ?? 502;
-          const responseHeaders = sanitizeOutboundResponseHeaders(
-            upstreamRes.rawHeaders,
-          );
+          const responseHeaders = sanitizeOutboundResponseHeaders(upstreamRes.rawHeaders);
           const isJson = isJsonContentType(upstreamRes.headers["content-type"]);
-          const isCompressed = isCompressedEncoding(
-            upstreamRes.headers["content-encoding"],
-          );
+          const isCompressed = isCompressedEncoding(upstreamRes.headers["content-encoding"]);
           const previewChunks: Buffer[] = [];
           let previewBytes = 0;
           let previewTruncated = false;
@@ -1027,8 +1011,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
   ): void {
     metrics.recordBaselineRequest(shadowSelected);
 
-    const requestFn =
-      config.baseline.protocol === "https:" ? https.request : http.request;
+    const requestFn = config.baseline.protocol === "https:" ? https.request : http.request;
 
     // Correlation state so both baseline and shadow results are emitted once.
     // If shadow is not selected (or is dropped immediately), emit when baseline finishes.
@@ -1160,10 +1143,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       }
       sendErrorAndCloseIfMidUpload(req, res, httpStatus, {
         errorCode,
-        message:
-          httpStatus === 504
-            ? "Baseline upstream timed out"
-            : "Baseline upstream error",
+        message: httpStatus === 504 ? "Baseline upstream timed out" : "Baseline upstream error",
         requestId: traceKey,
       });
       baselineSettled = true;
@@ -1227,14 +1207,9 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
         (upstreamRes) => {
           baselineRes = upstreamRes;
           const statusCode = upstreamRes.statusCode ?? 502;
-          const responseHeaders = sanitizeOutboundResponseHeaders(
-            upstreamRes.rawHeaders,
-          );
-          const isJson =
-            shadowSelected && isJsonContentType(upstreamRes.headers["content-type"]);
-          const isCompressed = isCompressedEncoding(
-            upstreamRes.headers["content-encoding"],
-          );
+          const responseHeaders = sanitizeOutboundResponseHeaders(upstreamRes.rawHeaders);
+          const isJson = shadowSelected && isJsonContentType(upstreamRes.headers["content-type"]);
+          const isCompressed = isCompressedEncoding(upstreamRes.headers["content-encoding"]);
           const previewChunks: Buffer[] = [];
           let previewBytes = 0;
           let previewTruncated = false;
@@ -1334,8 +1309,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
             markShadowDone("OVERSIZED");
           } else if (
             activeShadowCaptureBytes + buf.byteLength > config.maxShadowQueueBytes ||
-            (policy.dropPolicy === "drop_newest" &&
-              !shadowQueue.hasCapacity(nextReqBytes))
+            (policy.dropPolicy === "drop_newest" && !shadowQueue.hasCapacity(nextReqBytes))
           ) {
             shadowCaptureAborted = true;
             releaseShadowCapture();
@@ -1361,17 +1335,12 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
       });
 
       req.on("end", () => {
-        if (
-          baselineReq !== undefined &&
-          !baselineReq.destroyed &&
-          !baselineReq.writableEnded
-        ) {
+        if (baselineReq !== undefined && !baselineReq.destroyed && !baselineReq.writableEnded) {
           baselineReq.end();
         }
 
         if (shadowSelected && !shadowCaptureAborted) {
-          const shadowBody =
-            shadowReqChunks.length > 0 ? Buffer.concat(shadowReqChunks) : null;
+          const shadowBody = shadowReqChunks.length > 0 ? Buffer.concat(shadowReqChunks) : null;
           const enqueueBytes = shadowBody === null ? 0 : shadowBody.byteLength;
           releaseShadowCapture();
           shadowEnqueued = true;
@@ -1464,12 +1433,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }
 
     const traceKey = generateTraceKey();
-    const validation = validateInboundRequest(
-      req,
-      config.baseline,
-      config.trustProxy,
-      traceKey,
-    );
+    const validation = validateInboundRequest(req, config.baseline, config.trustProxy, traceKey);
     if (!validation.ok) {
       metrics.recordRejected();
       sendSafeJson(res, 400, {
@@ -1560,16 +1524,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
 
     handlerOwnsReqError = true;
     if (finalRoute === "canary") {
-      handleCanaryRequest(
-        req,
-        res,
-        inbound,
-        traceKey,
-        routePattern,
-        policy,
-        startMs,
-        capturedAt,
-      );
+      handleCanaryRequest(req, res, inbound, traceKey, routePattern, policy, startMs, capturedAt);
       return;
     }
 
@@ -1623,10 +1578,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }
 
     const rawUrl = req.url ?? "";
-    if (
-      rawUrl.search(CONTROL_CHAR_GLOBAL_PATTERN) !== -1 ||
-      !rawUrl.startsWith("/")
-    ) {
+    if (rawUrl.search(CONTROL_CHAR_GLOBAL_PATTERN) !== -1 || !rawUrl.startsWith("/")) {
       sendSafeJson(res, 400, {
         errorCode: "INVALID_PAYLOAD",
         message: "Invalid admin request path",
@@ -1715,11 +1667,7 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
               });
               return;
             }
-            const patchResult = validateRuntimePolicyPatch(
-              bodyResult.value,
-              runtimePolicy,
-              config,
-            );
+            const patchResult = validateRuntimePolicyPatch(bodyResult.value, runtimePolicy, config);
             if (!patchResult.ok) {
               sendSafeJson(res, patchResult.status, {
                 errorCode: patchResult.errorCode,
@@ -1801,16 +1749,8 @@ export function createProxy(rawConfig: ProxyConfig): ProxyInstance {
     }
     started = true;
     try {
-      const proxyAddr = await listenServer(
-        proxyServer,
-        config.listenHost,
-        config.listenPort,
-      );
-      const adminAddr = await listenServer(
-        adminServer,
-        config.adminHost,
-        config.adminPort,
-      );
+      const proxyAddr = await listenServer(proxyServer, config.listenHost, config.listenPort);
+      const adminAddr = await listenServer(adminServer, config.adminHost, config.adminPort);
       logger.info("proxy_started", {
         mode: "baseline_only",
         queueDepth: 0,

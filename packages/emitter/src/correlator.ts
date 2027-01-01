@@ -71,12 +71,7 @@ function validateMutationRecord(raw: unknown): StoredMutation | null {
 }
 
 function buildBucketKey(item: StoredMutation): string {
-  return JSON.stringify([
-    item.migrationId,
-    item.traceKey,
-    item.tableName,
-    item.operation,
-  ]);
+  return JSON.stringify([item.migrationId, item.traceKey, item.tableName, item.operation]);
 }
 
 export class DbMutationCorrelator {
@@ -100,25 +95,15 @@ export class DbMutationCorrelator {
     const ttlMs = config?.ttlMs ?? DEFAULT_TTL_MS;
     const maxEventsPerKey = config?.maxEventsPerKey ?? DEFAULT_MAX_EVENTS_PER_KEY;
 
-    if (
-      !Number.isInteger(maxEntries) ||
-      maxEntries < 1 ||
-      maxEntries > 1_000_000
-    ) {
+    if (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 1_000_000) {
       throw new EmitterConfigError(
         "Correlator maxEntries must be an integer between 1 and 1000000",
       );
     }
     if (!Number.isInteger(ttlMs) || ttlMs < 1 || ttlMs > 3_600_000) {
-      throw new EmitterConfigError(
-        "Correlator ttlMs must be an integer between 1 and 3600000",
-      );
+      throw new EmitterConfigError("Correlator ttlMs must be an integer between 1 and 3600000");
     }
-    if (
-      !Number.isInteger(maxEventsPerKey) ||
-      maxEventsPerKey < 1 ||
-      maxEventsPerKey > 256
-    ) {
+    if (!Number.isInteger(maxEventsPerKey) || maxEventsPerKey < 1 || maxEventsPerKey > 256) {
       throw new EmitterConfigError(
         "Correlator maxEventsPerKey must be an integer between 1 and 256",
       );
@@ -133,10 +118,7 @@ export class DbMutationCorrelator {
     this.now = config?.clock ?? (() => performance.now());
   }
 
-  private drainBucketUnmatched(
-    bucket: CorrelationBucket,
-    out: CorrelatedMutationEvent[],
-  ): number {
+  private drainBucketUnmatched(bucket: CorrelationBucket, out: CorrelatedMutationEvent[]): number {
     let drained = 0;
     for (const item of bucket.baselines) {
       this.flushedUnmatched += 1;
@@ -211,14 +193,9 @@ export class DbMutationCorrelator {
       this.buckets.set(key, bucket);
     }
 
-    const sameSide =
-      validated.runtimeSide === "baseline"
-        ? bucket.baselines
-        : bucket.candidates;
+    const sameSide = validated.runtimeSide === "baseline" ? bucket.baselines : bucket.candidates;
     const oppositeSide =
-      validated.runtimeSide === "baseline"
-        ? bucket.candidates
-        : bucket.baselines;
+      validated.runtimeSide === "baseline" ? bucket.candidates : bucket.baselines;
 
     // Duplicate/extra row arriving strictly after a 1-to-1 pair already completed
     // within TTL: flag immediately as drift without overwriting earlier state.
@@ -232,10 +209,8 @@ export class DbMutationCorrelator {
     if (oppositeSide.length > 0) {
       const peer = oppositeSide.shift();
       if (peer !== undefined) {
-        const baseline =
-          validated.runtimeSide === "baseline" ? validated : peer;
-        const candidate =
-          validated.runtimeSide === "candidate" ? validated : peer;
+        const baseline = validated.runtimeSide === "baseline" ? validated : peer;
+        const candidate = validated.runtimeSide === "candidate" ? validated : peer;
         const matched = baseline.rowFingerprint === candidate.rowFingerprint;
         const lagMs = clampLagMs(candidate.occurredMs - baseline.occurredMs);
         bucket.pairedCount += 1;

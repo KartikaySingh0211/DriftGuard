@@ -1,12 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  apiGet,
-  formatPercent,
-  formatTimestamp,
-  type ApiFailure,
-} from "@/lib/api-client";
+import { apiGet, formatPercent, formatTimestamp, type ApiFailure } from "@/lib/api-client";
 import type { GateEvaluationRow } from "@/lib/types";
 import { ErrorBanner } from "./ErrorBanner";
 import { GateDecisionBadge } from "./StatusBadge";
@@ -71,9 +66,7 @@ export function GateTimelineTab({
         </button>
       </div>
 
-      {error ? (
-        <ErrorBanner error={error} onRetry={() => void fetchGates()} />
-      ) : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void fetchGates()} /> : null}
 
       {loading ? (
         <div className="rounded-lg border border-[#1f2a3d] bg-[#0f141e] p-6 text-center text-sm text-slate-400">
@@ -119,9 +112,7 @@ export function GateTimelineTab({
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Parity Rate</div>
-                  <div className="font-mono text-slate-100">
-                    {formatPercent(ev.parity_rate)}
-                  </div>
+                  <div className="font-mono text-slate-100">{formatPercent(ev.parity_rate)}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Error Delta</div>
@@ -164,8 +155,7 @@ export function GateTimelineTab({
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-slate-500">
                 <span>
-                  Window: {formatTimestamp(ev.window_start)} →{" "}
-                  {formatTimestamp(ev.window_end)}
+                  Window: {formatTimestamp(ev.window_start)} → {formatTimestamp(ev.window_end)}
                 </span>
                 <span>policyId: {ev.policy_id}</span>
               </div>

@@ -13,11 +13,7 @@
  *     `allowLiveWrites: true`.
  */
 
-import {
-  CONTROL_CHAR_PATTERN,
-  SIDE_EFFECT_MODES,
-  UUID_PATTERN,
-} from "@driftguard/contracts";
+import { CONTROL_CHAR_PATTERN, SIDE_EFFECT_MODES, UUID_PATTERN } from "@driftguard/contracts";
 import type { SideEffectMode } from "@driftguard/contracts";
 import {
   extractIpv4FromMappedIpv6,
@@ -40,10 +36,7 @@ import {
   MIN_IDEMPOTENCY_TTL_MS,
 } from "./write-guard.js";
 
-const DROP_POLICIES: ReadonlySet<string> = new Set([
-  "drop_newest",
-  "drop_oldest",
-]);
+const DROP_POLICIES: ReadonlySet<string> = new Set(["drop_newest", "drop_oldest"]);
 
 const SIDE_EFFECT_MODE_SET: ReadonlySet<string> = new Set(SIDE_EFFECT_MODES);
 
@@ -106,12 +99,7 @@ export const MAX_ADMIN_POLICY_BODY_BYTES = 16 * 1024;
 export const MAX_CANDIDATE_TIMEOUT_MS = 30_000;
 export const MAX_QUEUE_WAIT_MS = 60_000;
 
-function assertIntegerInRange(
-  value: unknown,
-  label: string,
-  min: number,
-  max: number,
-): number {
+function assertIntegerInRange(value: unknown, label: string, min: number, max: number): number {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
@@ -119,9 +107,7 @@ function assertIntegerInRange(
     value < min ||
     value > max
   ) {
-    throw new ProxyConfigError(
-      `${label} must be an integer between ${min} and ${max}`,
-    );
+    throw new ProxyConfigError(`${label} must be an integer between ${min} and ${max}`);
   }
   return value;
 }
@@ -164,7 +150,10 @@ function isCloudMetadataHostname(rawHostname: string): boolean {
 }
 
 function isLinkLocalHostname(rawHostname: string): boolean {
-  const lower = rawHostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  const lower = rawHostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (isLinkLocalIpv4(lower)) {
     return true;
   }
@@ -251,11 +240,7 @@ export function validateUpstreamUrl(
   }
 
   const effectivePort =
-    parsed.port.length > 0
-      ? Number(parsed.port)
-      : parsed.protocol === "https:"
-        ? 443
-        : 80;
+    parsed.port.length > 0 ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80;
   if (!Number.isInteger(effectivePort) || effectivePort < 1 || effectivePort > 65_535) {
     throw new ProxyConfigError(`${label} port must be between 1 and 65535`);
   }
@@ -267,9 +252,7 @@ export function validateUpstreamUrl(
 
   const allowLinkLocal = options?.allowLinkLocalForTests === true;
   if (!allowLinkLocal && isLinkLocalHostname(parsed.hostname)) {
-    throw new ProxyConfigError(
-      `${label} must not target link-local addresses`,
-    );
+    throw new ProxyConfigError(`${label} must not target link-local addresses`);
   }
 
   return Object.freeze({
@@ -404,9 +387,7 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
       );
     }
     if (!allowLiveWrites) {
-      throw new ProxyConfigError(
-        'sideEffectMode "live_canary" requires allowLiveWrites: true',
-      );
+      throw new ProxyConfigError('sideEffectMode "live_canary" requires allowLiveWrites: true');
     }
   }
 
@@ -443,12 +424,7 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
   const maxQueueWaitMs =
     rawConfig.maxQueueWaitMs === undefined
       ? DEFAULT_CONFIG.maxQueueWaitMs
-      : assertIntegerInRange(
-          rawConfig.maxQueueWaitMs,
-          "maxQueueWaitMs",
-          1,
-          MAX_QUEUE_WAIT_MS,
-        );
+      : assertIntegerInRange(rawConfig.maxQueueWaitMs, "maxQueueWaitMs", 1, MAX_QUEUE_WAIT_MS);
 
   const maxInFlightShadow =
     rawConfig.maxInFlightShadow === undefined
@@ -523,12 +499,7 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
   const maxSocketsPerUpstream =
     rawConfig.maxSocketsPerUpstream === undefined
       ? DEFAULT_CONFIG.maxSocketsPerUpstream
-      : assertIntegerInRange(
-          rawConfig.maxSocketsPerUpstream,
-          "maxSocketsPerUpstream",
-          1,
-          4_096,
-        );
+      : assertIntegerInRange(rawConfig.maxSocketsPerUpstream, "maxSocketsPerUpstream", 1, 4_096);
 
   const maxFreeSocketsPerUpstream =
     rawConfig.maxFreeSocketsPerUpstream === undefined
@@ -566,9 +537,7 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
       : assertIntegerInRange(rawConfig.shutdownTimeoutMs, "shutdownTimeoutMs", 100, 60_000);
 
   const dropPolicy: DropPolicy =
-    rawConfig.dropPolicy === undefined
-      ? DEFAULT_CONFIG.dropPolicy
-      : rawConfig.dropPolicy;
+    rawConfig.dropPolicy === undefined ? DEFAULT_CONFIG.dropPolicy : rawConfig.dropPolicy;
   if (!DROP_POLICIES.has(dropPolicy)) {
     throw new ProxyConfigError('dropPolicy must be "drop_newest" or "drop_oldest"');
   }
@@ -598,18 +567,14 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
       ingest.protocol !== "https:" &&
       !isLoopbackHost(ingest.hostname)
     ) {
-      throw new ProxyConfigError(
-        "ingestUrl must use https: when targeting a non-loopback host",
-      );
+      throw new ProxyConfigError("ingestUrl must use https: when targeting a non-loopback host");
     }
     if (
       typeof rawConfig.ingestKeyId !== "string" ||
       rawConfig.ingestKeyId.trim().length === 0 ||
       CONTROL_CHAR_PATTERN.test(rawConfig.ingestKeyId)
     ) {
-      throw new ProxyConfigError(
-        "ingestKeyId is required when ingestUrl is configured",
-      );
+      throw new ProxyConfigError("ingestKeyId is required when ingestUrl is configured");
     }
     if (
       typeof rawConfig.ingestHmacSecret !== "string" ||
@@ -621,9 +586,7 @@ export function normalizeProxyConfig(rawConfig: ProxyConfig): NormalizedProxyCon
       );
     }
     if (migrationId === undefined) {
-      throw new ProxyConfigError(
-        "migrationId is required when ingestUrl is configured",
-      );
+      throw new ProxyConfigError("migrationId is required when ingestUrl is configured");
     }
     ingestKeyId = rawConfig.ingestKeyId;
     ingestHmacSecret = rawConfig.ingestHmacSecret;
@@ -692,10 +655,7 @@ export interface PolicyPatchResult {
 export interface PolicyPatchError {
   readonly ok: false;
   readonly status: 400 | 422;
-  readonly errorCode:
-    | "INVALID_PAYLOAD"
-    | "POLICY_VIOLATION"
-    | "PROTOTYPE_POLLUTION_REJECTED";
+  readonly errorCode: "INVALID_PAYLOAD" | "POLICY_VIOLATION" | "PROTOTYPE_POLLUTION_REJECTED";
   readonly message: string;
 }
 

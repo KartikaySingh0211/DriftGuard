@@ -165,43 +165,23 @@ function Badge({ style }: { readonly style: BadgeStyle }) {
   );
 }
 
-export function MigrationStatusBadge({
-  status,
-}: {
-  readonly status: MigrationStatus;
-}) {
+export function MigrationStatusBadge({ status }: { readonly status: MigrationStatus }) {
   return <Badge style={MIGRATION_STATUS_STYLES.get(status) ?? FALLBACK_STYLE} />;
 }
 
-export function ParityStatusBadge({
-  status,
-}: {
-  readonly status: ParityStatus;
-}) {
+export function ParityStatusBadge({ status }: { readonly status: ParityStatus }) {
   return <Badge style={PARITY_STATUS_STYLES.get(status) ?? FALLBACK_STYLE} />;
 }
 
-export function GateDecisionBadge({
-  decision,
-}: {
-  readonly decision: GateDecision;
-}) {
+export function GateDecisionBadge({ decision }: { readonly decision: GateDecision }) {
   return <Badge style={GATE_DECISION_STYLES.get(decision) ?? FALLBACK_STYLE} />;
 }
 
-export function WebhookStatusBadge({
-  status,
-}: {
-  readonly status: RollbackWebhookStatus;
-}) {
+export function WebhookStatusBadge({ status }: { readonly status: RollbackWebhookStatus }) {
   return <Badge style={WEBHOOK_STATUS_STYLES.get(status) ?? FALLBACK_STYLE} />;
 }
 
-export function LiveWritesBadge({
-  allowed,
-}: {
-  readonly allowed: boolean;
-}) {
+export function LiveWritesBadge({ allowed }: { readonly allowed: boolean }) {
   return (
     <span
       className={`inline-flex items-center rounded px-2 py-0.5 text-[11px] font-semibold tracking-wide ring-1 ring-inset ${

@@ -47,11 +47,7 @@ function parseErrorBody(
     const code = body["errorCode"];
     const message = body["message"];
     const requestId = body["requestId"];
-    if (
-      typeof code === "string" &&
-      isSafeErrorCode(code) &&
-      typeof message === "string"
-    ) {
+    if (typeof code === "string" && isSafeErrorCode(code) && typeof message === "string") {
       return {
         errorCode: code,
         message,
@@ -75,10 +71,7 @@ function parseErrorBody(
   };
 }
 
-export async function apiGet<T>(
-  path: string,
-  signal?: AbortSignal,
-): Promise<ApiResponse<T>> {
+export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<ApiResponse<T>> {
   try {
     const res = await fetch(path, {
       method: "GET",
@@ -89,9 +82,7 @@ export async function apiGet<T>(
     });
 
     const retryHeader =
-      res.status === 429
-        ? sanitizeRetryAfterHeader(res.headers.get("retry-after"))
-        : null;
+      res.status === 429 ? sanitizeRetryAfterHeader(res.headers.get("retry-after")) : null;
     const retryAfterSeconds = retryHeader !== null ? Number(retryHeader) : null;
 
     let parsed: unknown = null;
@@ -140,15 +131,12 @@ export async function apiGet<T>(
 
     return { ok: true, status: res.status, data: parsed as T };
   } catch (err: unknown) {
-    const isAbort =
-      err instanceof DOMException && err.name === "AbortError";
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
     return {
       ok: false,
       status: 0,
       errorCode: "UPSTREAM_ERROR",
-      message: isAbort
-        ? "Request cancelled."
-        : "Unable to reach the console backend.",
+      message: isAbort ? "Request cancelled." : "Unable to reach the console backend.",
       requestId: null,
       retryAfterSeconds: null,
       aborted: isAbort,
@@ -176,9 +164,7 @@ export async function apiPost<T>(
     });
 
     const retryHeader =
-      res.status === 429
-        ? sanitizeRetryAfterHeader(res.headers.get("retry-after"))
-        : null;
+      res.status === 429 ? sanitizeRetryAfterHeader(res.headers.get("retry-after")) : null;
     const retryAfterSeconds = retryHeader !== null ? Number(retryHeader) : null;
 
     let parsed: unknown = null;
@@ -217,15 +203,12 @@ export async function apiPost<T>(
 
     return { ok: true, status: res.status, data: parsed as T };
   } catch (err: unknown) {
-    const isAbort =
-      err instanceof DOMException && err.name === "AbortError";
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
     return {
       ok: false,
       status: 0,
       errorCode: "UPSTREAM_ERROR",
-      message: isAbort
-        ? "Request cancelled."
-        : "Unable to reach the console backend.",
+      message: isAbort ? "Request cancelled." : "Unable to reach the console backend.",
       requestId: null,
       retryAfterSeconds: null,
       aborted: isAbort,
@@ -240,10 +223,7 @@ export function formatTimestamp(iso: string | null | undefined): string {
   return new Date(ms).toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
-export function formatPercent(
-  ratio: number | string | null | undefined,
-  decimals = 2,
-): string {
+export function formatPercent(ratio: number | string | null | undefined, decimals = 2): string {
   if (ratio === null || ratio === undefined) return "—";
   const num = typeof ratio === "string" ? Number(ratio) : ratio;
   if (!Number.isFinite(num)) return "—";

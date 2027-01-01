@@ -14,17 +14,9 @@ const EMPTY_QUERY: ReadonlySet<string> = new Set();
 
 export async function GET(req: NextRequest) {
   const requestId = getRequestId(req);
-  const query = parseAllowlistedSearchParams(
-    req.nextUrl.searchParams,
-    EMPTY_QUERY,
-  );
+  const query = parseAllowlistedSearchParams(req.nextUrl.searchParams, EMPTY_QUERY);
   if (!query.ok) {
-    return jsonErrorResponse(
-      query.httpStatus,
-      query.errorCode,
-      query.message,
-      requestId,
-    );
+    return jsonErrorResponse(query.httpStatus, query.errorCode, query.message, requestId);
   }
 
   const cfg = requireConfig(requestId);

@@ -142,7 +142,10 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     );
     assert.equal(breached.decision, "ROLLBACK");
     assert.equal(breached.errorRateDelta, "0.0200");
-    assert.match(breached.reason, /error_rate_delta \(0\.0200\) > max_error_rate_delta \(0\.0100\)/);
+    assert.match(
+      breached.reason,
+      /error_rate_delta \(0\.0200\) > max_error_rate_delta \(0\.0100\)/,
+    );
     assertNoNaNOrInfinity(breached);
 
     // Negative delta (candidate has fewer errors) clamps to 0.0000 and passes
@@ -570,7 +573,10 @@ describe("gate-worker.service.ts — disabled default, single-flight non-overlap
     await worker.onModuleDestroy();
 
     assert.equal(queryCount, 0);
-    assert.equal(logs.some((l) => l.event === "gate_worker_started"), false);
+    assert.equal(
+      logs.some((l) => l.event === "gate_worker_started"),
+      false,
+    );
   });
 
   it("prevents overlapping ticks, isolates per-migration errors, and drains cleanly on shutdown", async () => {
@@ -645,7 +651,10 @@ describe("gate-worker.service.ts — disabled default, single-flight non-overlap
     await Promise.all([overlapA, overlapB, destroyPromise]);
     assert.equal(destroyDone, true);
     assert.equal(inFlight, 0);
-    assert.equal(logs.some((l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A), true);
+    assert.equal(
+      logs.some((l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A),
+      true,
+    );
 
     const countAfterDestroy = evaluated.length;
     await new Promise((r) => setTimeout(r, 60));
@@ -718,6 +727,9 @@ describe("gate-worker.service.ts — disabled default, single-flight non-overlap
 
     await worker.runTick();
     assert.deepEqual(evaluated, [MIGRATION_A, MIGRATION_B]);
-    assert.equal(logs.some((l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A), true);
+    assert.equal(
+      logs.some((l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A),
+      true,
+    );
   });
 });

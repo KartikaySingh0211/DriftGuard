@@ -2,11 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { apiPost, type ApiFailure } from "@/lib/api-client";
-import type {
-  GateDecision,
-  GateEvaluationResponse,
-  MigrationStatus,
-} from "@/lib/types";
+import type { GateDecision, GateEvaluationResponse, MigrationStatus } from "@/lib/types";
 import {
   MAX_ACTOR_LABEL_LENGTH,
   MAX_OVERRIDE_REASON_LENGTH,
@@ -119,13 +115,15 @@ export function EmergencyRollbackDialog({
             className="w-full rounded-md border border-[#2a3952] bg-[#0b0f17] px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-rose-400 focus:outline-none"
           />
           <span className="block text-[11px] text-slate-400">
-            {reason.trim().length} / {MAX_OVERRIDE_REASON_LENGTH} characters (scrubbed before persistence)
+            {reason.trim().length} / {MAX_OVERRIDE_REASON_LENGTH} characters (scrubbed before
+            persistence)
           </span>
         </label>
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-slate-300">
-            Optional operator label (max {MAX_ACTOR_LABEL_LENGTH} chars; &quot;auto-gate&quot; reserved)
+            Optional operator label (max {MAX_ACTOR_LABEL_LENGTH} chars; &quot;auto-gate&quot;
+            reserved)
           </span>
           <input
             type="text"
@@ -138,7 +136,8 @@ export function EmergencyRollbackDialog({
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-rose-200">
-            Type <code className="rounded bg-rose-950 px-1 py-0.5 font-mono">ROLLBACK</code> to confirm
+            Type <code className="rounded bg-rose-950 px-1 py-0.5 font-mono">ROLLBACK</code> to
+            confirm
           </span>
           <input
             type="text"
@@ -207,9 +206,7 @@ export function ManualOverrideDialog({
   readonly onCompleted: (result: GateEvaluationResponse) => void;
 }) {
   const passBlocked =
-    currentStatus === "rolled_back" ||
-    latestDecision === "ROLLBACK" ||
-    gateFetchFailed;
+    currentStatus === "rolled_back" || latestDecision === "ROLLBACK" || gateFetchFailed;
   const [decision, setDecision] = useState<GateDecision>("HOLD");
   const [reason, setReason] = useState("");
   const [label, setLabel] = useState("");
@@ -299,9 +296,7 @@ export function ManualOverrideDialog({
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-xs font-medium text-slate-300">
-            Override Decision
-          </legend>
+          <legend className="text-xs font-medium text-slate-300">Override Decision</legend>
           <div className="grid grid-cols-3 gap-2">
             {(["HOLD", "PASS", "ROLLBACK"] as const).map((option) => {
               const disabled = option === "PASS" && passBlocked;
@@ -338,7 +333,8 @@ export function ManualOverrideDialog({
           ) : null}
           {decision === "ROLLBACK" ? (
             <p className="text-[11px] text-rose-300">
-              Selecting ROLLBACK atomically resets traffic splits to 0%, sets allow_live_writes = false, and fires the proxy rollback webhook.
+              Selecting ROLLBACK atomically resets traffic splits to 0%, sets allow_live_writes =
+              false, and fires the proxy rollback webhook.
             </p>
           ) : null}
         </fieldset>
@@ -359,7 +355,8 @@ export function ManualOverrideDialog({
 
         <label className="block space-y-1">
           <span className="text-xs font-medium text-slate-300">
-            Optional operator label (max {MAX_ACTOR_LABEL_LENGTH} chars; &quot;auto-gate&quot; reserved)
+            Optional operator label (max {MAX_ACTOR_LABEL_LENGTH} chars; &quot;auto-gate&quot;
+            reserved)
           </span>
           <input
             type="text"
@@ -378,7 +375,8 @@ export function ManualOverrideDialog({
             className="mt-0.5 h-4 w-4 rounded border-[#2a3952] bg-[#0b0f17] accent-sky-500"
           />
           <span>
-            I acknowledge this manual override is permanently recorded in the append-only audit log with my principal identity.
+            I acknowledge this manual override is permanently recorded in the append-only audit log
+            with my principal identity.
           </span>
         </label>
 
@@ -495,8 +493,10 @@ export function EvaluateGateDialog({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-100">
-          <strong className="font-semibold">Warning:</strong> Breaching hard DB drift, error-rate delta, or hard parity floor thresholds triggers an{" "}
-          <strong>automatic atomic ROLLBACK</strong> (resets traffic splits to 0%, disables live writes, and fires the proxy rollback webhook).
+          <strong className="font-semibold">Warning:</strong> Breaching hard DB drift, error-rate
+          delta, or hard parity floor thresholds triggers an{" "}
+          <strong>automatic atomic ROLLBACK</strong> (resets traffic splits to 0%, disables live
+          writes, and fires the proxy rollback webhook).
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -526,7 +526,8 @@ export function EvaluateGateDialog({
           </label>
         </div>
         <p className="text-[11px] text-slate-400">
-          Leave both blank to evaluate the latest policy&apos;s trailing window. Custom spans must satisfy <code>0 &lt; (windowEnd - windowStart) &lt;= 86400s</code>.
+          Leave both blank to evaluate the latest policy&apos;s trailing window. Custom spans must
+          satisfy <code>0 &lt; (windowEnd - windowStart) &lt;= 86400s</code>.
         </p>
 
         {validationError ? (

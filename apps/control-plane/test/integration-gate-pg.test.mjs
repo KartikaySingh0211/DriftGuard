@@ -10,10 +10,7 @@ import { fileURLToPath } from "node:url";
 import { REDACTION_VERSION, computeHmacSignature } from "@driftguard/contracts";
 import pg from "pg";
 
-import {
-  MAX_CONTROL_BODY_BYTES,
-  createControlPlaneApp,
-} from "../dist/index.js";
+import { MAX_CONTROL_BODY_BYTES, createControlPlaneApp } from "../dist/index.js";
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -508,7 +505,10 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
     const hmacCases = [
       ["policies", policyBody],
       ["rollback", JSON.stringify({ reason: "manual rollback by ingest key" })],
-      ["gates/override", JSON.stringify({ decision: "HOLD", reason: "manual override by ingest key" })],
+      [
+        "gates/override",
+        JSON.stringify({ decision: "HOLD", reason: "manual override by ingest key" }),
+      ],
       ["gates/evaluate", JSON.stringify({})],
     ];
     for (const [suffix, body] of hmacCases) {
@@ -529,7 +529,11 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
         headers: bearerHeaders(BEARER_READ_ONLY),
         body,
       });
-      assert.equal(res.status, 403, `Expected 403 for read-only Bearer on ${suffix}, got ${res.status}`);
+      assert.equal(
+        res.status,
+        403,
+        `Expected 403 for read-only Bearer on ${suffix}, got ${res.status}`,
+      );
       assert.equal((await res.json()).errorCode, "FORBIDDEN");
     }
 
@@ -540,7 +544,11 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
       ["POST", "policies", policyBody],
       ["POST", "gates/evaluate", JSON.stringify({})],
       ["POST", "rollback", JSON.stringify({ reason: "manual rollback on nonexistent" })],
-      ["POST", "gates/override", JSON.stringify({ decision: "HOLD", reason: "manual override on nonexistent" })],
+      [
+        "POST",
+        "gates/override",
+        JSON.stringify({ decision: "HOLD", reason: "manual override on nonexistent" }),
+      ],
     ]) {
       const res = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_NONEXISTENT}/${suffix}`, {
         method,
@@ -561,11 +569,16 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
 
     // Declared Content-Length > 16 KiB -> 413 + Connection: close
     const oversizedBuf = Buffer.alloc(MAX_CONTROL_BODY_BYTES + 1, 0x61);
-    const declaredRes = await sendRawBodyRequest(serverPort, targetPath, {
-      "Content-Type": "application/json",
-      "Content-Length": String(oversizedBuf.byteLength),
-      Authorization: `Bearer ${BEARER_ADMIN_A}`,
-    }, oversizedBuf);
+    const declaredRes = await sendRawBodyRequest(
+      serverPort,
+      targetPath,
+      {
+        "Content-Type": "application/json",
+        "Content-Length": String(oversizedBuf.byteLength),
+        Authorization: `Bearer ${BEARER_ADMIN_A}`,
+      },
+      oversizedBuf,
+    );
     assert.equal(declaredRes.status, 413);
     assert.match(String(declaredRes.headers["connection"] ?? ""), /close/i);
     assert.equal(JSON.parse(declaredRes.body).errorCode, "PAYLOAD_TOO_LARGE");
@@ -585,19 +598,29 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
     assert.equal(JSON.parse(chunkedRes.body).errorCode, "PAYLOAD_TOO_LARGE");
 
     // Bad Content-Type -> 415
-    const badCt = await sendRawBodyRequest(serverPort, targetPath, {
-      "Content-Type": "text/plain",
-      Authorization: `Bearer ${BEARER_ADMIN_A}`,
-    }, Buffer.from("{}", "utf8"));
+    const badCt = await sendRawBodyRequest(
+      serverPort,
+      targetPath,
+      {
+        "Content-Type": "text/plain",
+        Authorization: `Bearer ${BEARER_ADMIN_A}`,
+      },
+      Buffer.from("{}", "utf8"),
+    );
     assert.equal(badCt.status, 415);
     assert.equal(JSON.parse(badCt.body).errorCode, "UNSUPPORTED_MEDIA_TYPE");
 
     // gzip Content-Encoding -> 415
-    const gzipRes = await sendRawBodyRequest(serverPort, targetPath, {
-      "Content-Type": "application/json",
-      "Content-Encoding": "gzip",
-      Authorization: `Bearer ${BEARER_ADMIN_A}`,
-    }, Buffer.from("{}", "utf8"));
+    const gzipRes = await sendRawBodyRequest(
+      serverPort,
+      targetPath,
+      {
+        "Content-Type": "application/json",
+        "Content-Encoding": "gzip",
+        Authorization: `Bearer ${BEARER_ADMIN_A}`,
+      },
+      Buffer.from("{}", "utf8"),
+    );
     assert.equal(gzipRes.status, 415);
     assert.equal(JSON.parse(gzipRes.body).errorCode, "UNSUPPORTED_MEDIA_TYPE");
 
@@ -650,7 +673,9 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
     const liveShadow = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_A}/policies`, {
       method: "POST",
       headers: bearerHeaders(BEARER_ADMIN_A),
-      body: JSON.stringify(validPolicy({ shadowPercent: 10, canaryPercent: 0, allowLiveWrites: true })),
+      body: JSON.stringify(
+        validPolicy({ shadowPercent: 10, canaryPercent: 0, allowLiveWrites: true }),
+      ),
     });
     assert.equal(liveShadow.status, 422);
     assert.equal((await liveShadow.json()).errorCode, "POLICY_VIOLATION");
@@ -669,7 +694,9 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
     const validRes = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_A}/policies`, {
       method: "POST",
       headers: bearerHeaders(BEARER_ADMIN_A),
-      body: JSON.stringify(validPolicy({ shadowPercent: 0, canaryPercent: 5, allowLiveWrites: false })),
+      body: JSON.stringify(
+        validPolicy({ shadowPercent: 0, canaryPercent: 5, allowLiveWrites: false }),
+      ),
     });
     assert.equal(validRes.status, 201);
     const created = await validRes.json();
@@ -923,7 +950,9 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
         proxyAdminUrl: hangStub.url,
         proxyAdminToken: PROXY_ADMIN_TOKEN,
         proxyWebhookTimeoutMs: 150,
-        bearerTokens: [{ tokenId: "dg_hang", sha256Hex: BEARER_WILDCARD_HASH, migrationIds: ["*"] }],
+        bearerTokens: [
+          { tokenId: "dg_hang", sha256Hex: BEARER_WILDCARD_HASH, migrationIds: ["*"] },
+        ],
       });
       hangApp.logger.sink = (line) => capturedLogs.push(line);
       const hangInfo = await hangApp.listen();
@@ -944,7 +973,10 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
       const rbHangBody = await rbHang.json();
       assert.equal(rbHangBody.migrationStatus, "rolled_back");
       assert.equal(rbHangBody.webhookStatus, "failed");
-      assert.ok(elapsed < 2_000, `Expected bounded rollback with hanging webhook, got ${elapsed}ms`);
+      assert.ok(
+        elapsed < 2_000,
+        `Expected bounded rollback with hanging webhook, got ${elapsed}ms`,
+      );
 
       const hangDb = (
         await adminPool.query(
@@ -952,7 +984,12 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
           [migHang],
         )
       ).rows[0];
-      assert.deepEqual(hangDb, { status: "rolled_back", shadow_percent: 0, canary_percent: 0, allow_live_writes: false });
+      assert.deepEqual(hangDb, {
+        status: "rolled_back",
+        shadow_percent: 0,
+        canary_percent: 0,
+        allow_live_writes: false,
+      });
 
       errApp = await createControlPlaneApp({
         databaseUrl: writerUrl,
@@ -989,7 +1026,12 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
           [mig500],
         )
       ).rows[0];
-      assert.deepEqual(errDb, { status: "rolled_back", shadow_percent: 0, canary_percent: 0, allow_live_writes: false });
+      assert.deepEqual(errDb, {
+        status: "rolled_back",
+        shadow_percent: 0,
+        canary_percent: 0,
+        allow_live_writes: false,
+      });
     } finally {
       if (hangApp) await hangApp.close();
       if (errApp) await errApp.close();
@@ -1208,11 +1250,7 @@ describe("Control Plane Phase 3.2 Gate Engine integration (live PostgreSQL 16 as
       // Must be valid JSON (NDJSON)
       JSON.parse(line);
       for (const secret of forbidden) {
-        assert.equal(
-          line.includes(secret),
-          false,
-          `Found leaked secret marker in NDJSON log line`,
-        );
+        assert.equal(line.includes(secret), false, `Found leaked secret marker in NDJSON log line`);
       }
     }
   });

@@ -1,9 +1,6 @@
 import "server-only";
 
-import {
-  performUpstreamRequest,
-  type UpstreamResult,
-} from "../upstream-transport";
+import { performUpstreamRequest, type UpstreamResult } from "../upstream-transport";
 import type { ConsoleServerConfig } from "./config";
 
 export interface ControlPlaneCallOptions {

@@ -15,10 +15,7 @@ import {
 } from "@driftguard/contracts";
 import pg from "pg";
 
-import {
-  CorrelationRepository,
-  createControlPlaneApp,
-} from "../dist/index.js";
+import { CorrelationRepository, createControlPlaneApp } from "../dist/index.js";
 
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -695,7 +692,10 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
     );
     assert.equal(dbRes.rows.length, 1);
     const row = dbRes.rows[0];
-    assert.ok(row.diff_bytes <= 16_384, `diff_summary byte length ${row.diff_bytes} exceeded 16384`);
+    assert.ok(
+      row.diff_bytes <= 16_384,
+      `diff_summary byte length ${row.diff_bytes} exceeded 16384`,
+    );
     assert.ok(row.redacted_field_count > 0);
 
     const combinedPersisted = [
@@ -952,9 +952,13 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
     assert.equal(traceRes.rows[0].drift_detected, true);
 
     // Orphan A backfilled; Orphan B untouched (NULL)!
-    const mutA = await adminPool.query(`SELECT trace_id FROM db_mutation_events WHERE id = $1`, [orphanIdA]);
+    const mutA = await adminPool.query(`SELECT trace_id FROM db_mutation_events WHERE id = $1`, [
+      orphanIdA,
+    ]);
     assert.equal(mutA.rows[0].trace_id, traceIdA);
-    const mutB = await adminPool.query(`SELECT trace_id FROM db_mutation_events WHERE id = $1`, [orphanIdB]);
+    const mutB = await adminPool.query(`SELECT trace_id FROM db_mutation_events WHERE id = $1`, [
+      orphanIdB,
+    ]);
     assert.equal(mutB.rows[0].trace_id, null);
 
     // Duplicate retry MUST NOT downgrade drift_detected back to false.
@@ -1025,7 +1029,10 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
         `SELECT trace_key FROM traffic_traces WHERE migration_id = $1 AND trace_key = ANY($2::text[])`,
         [MIGRATION_A, [goodKey, badKey]],
       );
-      assert.deepEqual(rows.rows.map((r) => r.trace_key), [goodKey]);
+      assert.deepEqual(
+        rows.rows.map((r) => r.trace_key),
+        [goodKey],
+      );
     } finally {
       await adminPool.query(
         `ALTER TABLE traffic_traces DROP CONSTRAINT IF EXISTS ${constraintName}`,
@@ -1250,10 +1257,9 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
 
     // Mutations endpoint
     const tk2 = "00-replay000000000000000000000002-01";
-    const mutRes = await fetch(
-      `${baseUrl}/v1/migrations/${MIGRATION_A}/traces/${tk2}/mutations`,
-      { headers: authHeader },
-    );
+    const mutRes = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_A}/traces/${tk2}/mutations`, {
+      headers: authHeader,
+    });
     assert.equal(mutRes.status, 200);
     const mutBody = await mutRes.json();
     assert.equal(mutBody.mutations.length, 2);
@@ -1291,10 +1297,9 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
     }
 
     // Drift summary cross-checked directly against PostgreSQL aggregates
-    const summaryRes = await fetch(
-      `${baseUrl}/v1/migrations/${MIGRATION_A}/drift-summary`,
-      { headers: authHeader },
-    );
+    const summaryRes = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_A}/drift-summary`, {
+      headers: authHeader,
+    });
     assert.equal(summaryRes.status, 200);
     const summary = await summaryRes.json();
 
@@ -1312,10 +1317,9 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
     assert.equal(summary.uncorrelatedOrphanMutations, 0);
 
     // Migration B should have its 1 uncorrelated orphan mutation visible to wildcard key.
-    const summaryBRes = await fetch(
-      `${baseUrl}/v1/migrations/${MIGRATION_B}/drift-summary`,
-      { headers: signHeaders(HMAC_KEY_WILDCARD, HMAC_SECRET_WILDCARD, Buffer.alloc(0)) },
-    );
+    const summaryBRes = await fetch(`${baseUrl}/v1/migrations/${MIGRATION_B}/drift-summary`, {
+      headers: signHeaders(HMAC_KEY_WILDCARD, HMAC_SECRET_WILDCARD, Buffer.alloc(0)),
+    });
     assert.equal(summaryBRes.status, 200);
     const summaryB = await summaryBRes.json();
     assert.equal(summaryB.uncorrelatedOrphanMutations, 1);

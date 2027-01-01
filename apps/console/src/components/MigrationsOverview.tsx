@@ -3,11 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, formatPercent, formatTimestamp, type ApiFailure } from "@/lib/api-client";
-import type {
-  DriftSummaryResponse,
-  HealthResponse,
-  MigrationRow,
-} from "@/lib/types";
+import type { DriftSummaryResponse, HealthResponse, MigrationRow } from "@/lib/types";
 import { ErrorBanner } from "./ErrorBanner";
 import { LiveWritesBadge, MigrationStatusBadge } from "./StatusBadge";
 import { TrafficSplitBar } from "./TrafficSplitBar";
@@ -27,9 +23,7 @@ export function MigrationsOverview() {
 
   const [pollingEnabled, setPollingEnabled] = useState(true);
   const [pollSeconds, setPollSeconds] = useState(DEFAULT_POLL_SECONDS);
-  const [pollingStoppedReason, setPollingStoppedReason] = useState<string | null>(
-    null,
-  );
+  const [pollingStoppedReason, setPollingStoppedReason] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
@@ -203,9 +197,7 @@ export function MigrationsOverview() {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1f2a3d] pb-5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-              Migrations
-            </h1>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-100">Migrations</h1>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
                 health === "ok"
@@ -249,9 +241,7 @@ export function MigrationsOverview() {
           <select
             aria-label="Polling interval"
             value={pollSeconds}
-            onChange={(e) =>
-              setPollSeconds(Math.max(MIN_POLL_SECONDS, Number(e.target.value)))
-            }
+            onChange={(e) => setPollSeconds(Math.max(MIN_POLL_SECONDS, Number(e.target.value)))}
             className="rounded-md border border-[#1f2a3d] bg-[#0f141e] px-2 py-1.5 font-mono text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
           >
             <option value={5}>5s</option>
@@ -299,9 +289,7 @@ export function MigrationsOverview() {
         </div>
       ) : migrations.length === 0 ? (
         <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-10 text-center space-y-2">
-          <div className="text-sm font-medium text-slate-200">
-            No migrations visible
-          </div>
+          <div className="text-sm font-medium text-slate-200">No migrations visible</div>
           <p className="text-xs text-slate-400">
             {error
               ? "Resolve the backend error above to load migrations."
@@ -353,9 +341,7 @@ export function MigrationsOverview() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-400">
-                      Traces (Compared)
-                    </div>
+                    <div className="text-[11px] text-slate-400">Traces (Compared)</div>
                     <div className="font-mono text-slate-200">
                       {summary ? `${summary.totalTraces} (${compared})` : "—"}
                     </div>
@@ -364,9 +350,7 @@ export function MigrationsOverview() {
                     <div className="text-[11px] text-slate-400">DB Drift</div>
                     <div
                       className={`font-mono font-semibold ${
-                        summary && summary.driftMutations > 0
-                          ? "text-rose-300"
-                          : "text-slate-200"
+                        summary && summary.driftMutations > 0 ? "text-rose-300" : "text-slate-200"
                       }`}
                     >
                       {summary ? summary.driftMutations : "—"}

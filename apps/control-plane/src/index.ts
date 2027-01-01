@@ -3,15 +3,8 @@
  */
 
 export { ControlPlaneAppModule } from "./app.module.js";
-export {
-  AuthService,
-  RESERVED_AUTO_GATE_ACTOR,
-  type AuthPrincipal,
-} from "./auth.service.js";
-export {
-  createControlPlaneApp,
-  type ControlPlaneAppHandle,
-} from "./bootstrap.js";
+export { AuthService, RESERVED_AUTO_GATE_ACTOR, type AuthPrincipal } from "./auth.service.js";
+export { createControlPlaneApp, type ControlPlaneAppHandle } from "./bootstrap.js";
 export {
   CONFIG_DEFAULTS,
   CONTROL_PLANE_CONFIG,
@@ -33,10 +26,7 @@ export {
   type NormalizedHmacKey,
   type PrincipalScope,
 } from "./config.js";
-export {
-  ControlPlaneController,
-  MAX_CONTROL_BODY_BYTES,
-} from "./control-plane.controller.js";
+export { ControlPlaneController, MAX_CONTROL_BODY_BYTES } from "./control-plane.controller.js";
 export {
   CorrelationRepository,
   type DriftSummaryResponse,

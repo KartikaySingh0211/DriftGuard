@@ -54,11 +54,7 @@ export interface StructuredLogEvent {
 
 const PG_SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
 const GATE_DECISION_SET: ReadonlySet<string> = new Set(GATE_DECISIONS);
-const WEBHOOK_STATUS_SET: ReadonlySet<string> = new Set([
-  "succeeded",
-  "failed",
-  "skipped",
-]);
+const WEBHOOK_STATUS_SET: ReadonlySet<string> = new Set(["succeeded", "failed", "skipped"]);
 
 export function safeUtf16Slice(value: string, maxLength: number): string {
   if (maxLength <= 0) {
@@ -158,14 +154,8 @@ export class StructuredLogger {
     if (typeof entry.rejected === "number" && Number.isFinite(entry.rejected)) {
       payload["rejected"] = Math.max(0, Math.trunc(entry.rejected));
     }
-    if (
-      typeof entry.acceptedMutations === "number" &&
-      Number.isFinite(entry.acceptedMutations)
-    ) {
-      payload["acceptedMutations"] = Math.max(
-        0,
-        Math.trunc(entry.acceptedMutations),
-      );
+    if (typeof entry.acceptedMutations === "number" && Number.isFinite(entry.acceptedMutations)) {
+      payload["acceptedMutations"] = Math.max(0, Math.trunc(entry.acceptedMutations));
     }
     if (entry.decision !== undefined && GATE_DECISION_SET.has(entry.decision)) {
       payload["decision"] = entry.decision;
@@ -186,19 +176,13 @@ export class StructuredLogger {
     if (typeof entry.sampleCount === "number" && Number.isFinite(entry.sampleCount)) {
       payload["sampleCount"] = Math.max(0, Math.trunc(entry.sampleCount));
     }
-    if (
-      typeof entry.dbDriftCount === "number" &&
-      Number.isFinite(entry.dbDriftCount)
-    ) {
+    if (typeof entry.dbDriftCount === "number" && Number.isFinite(entry.dbDriftCount)) {
       payload["dbDriftCount"] = Math.max(0, Math.trunc(entry.dbDriftCount));
     }
     if (entry.evaluationId !== undefined) {
       payload["evaluationId"] = scrubLogString(entry.evaluationId, 64);
     }
-    if (
-      entry.webhookStatus !== undefined &&
-      WEBHOOK_STATUS_SET.has(entry.webhookStatus)
-    ) {
+    if (entry.webhookStatus !== undefined && WEBHOOK_STATUS_SET.has(entry.webhookStatus)) {
       payload["webhookStatus"] = entry.webhookStatus;
     }
     if (

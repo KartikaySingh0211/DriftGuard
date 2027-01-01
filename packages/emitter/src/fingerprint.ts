@@ -71,11 +71,7 @@ function appendChunk(state: SerializeState, chunk: string): string {
   return chunk;
 }
 
-function canonicalizeValue(
-  value: unknown,
-  depth: number,
-  state: SerializeState,
-): string {
+function canonicalizeValue(value: unknown, depth: number, state: SerializeState): string {
   if (value === null) {
     return appendChunk(state, "null");
   }
@@ -88,9 +84,7 @@ function canonicalizeValue(
   if (valueType === "number") {
     const num = value as number;
     if (!Number.isFinite(num)) {
-      throw new EmitterConfigError(
-        "Row value contains non-finite number (NaN or Infinity)",
-      );
+      throw new EmitterConfigError("Row value contains non-finite number (NaN or Infinity)");
     }
     const normalized = Object.is(num, -0) ? 0 : num;
     return appendChunk(state, String(normalized));
@@ -106,16 +100,12 @@ function canonicalizeValue(
     valueType === "symbol" ||
     valueType === "bigint"
   ) {
-    throw new EmitterConfigError(
-      `Row value contains unsupported non-JSON type: ${valueType}`,
-    );
+    throw new EmitterConfigError(`Row value contains unsupported non-JSON type: ${valueType}`);
   }
 
   // Remaining values are non-null objects or arrays.
   if (depth >= state.maxDepth) {
-    throw new EmitterConfigError(
-      `Row value exceeds maximum nesting depth (${state.maxDepth})`,
-    );
+    throw new EmitterConfigError(`Row value exceeds maximum nesting depth (${state.maxDepth})`);
   }
 
   const obj = value as object;
@@ -183,27 +173,17 @@ export function computeRowFingerprint(
   row: Record<string, unknown>,
   options: RowFingerprintOptions,
 ): RowFingerprintResult {
-  if (
-    options === null ||
-    typeof options !== "object" ||
-    Array.isArray(options)
-  ) {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
     throw new EmitterConfigError("Fingerprint options must be a plain object");
   }
 
-  if (
-    !Array.isArray(options.includeColumns) ||
-    options.includeColumns.length === 0
-  ) {
+  if (!Array.isArray(options.includeColumns) || options.includeColumns.length === 0) {
     throw new EmitterConfigError(
       "includeColumns must be a non-empty allowlist array of column names",
     );
   }
 
-  const maxBytes =
-    options.maxBytes === undefined
-      ? DEFAULT_MAX_CANONICAL_BYTES
-      : options.maxBytes;
+  const maxBytes = options.maxBytes === undefined ? DEFAULT_MAX_CANONICAL_BYTES : options.maxBytes;
   if (
     typeof maxBytes !== "number" ||
     !Number.isInteger(maxBytes) ||
@@ -215,8 +195,7 @@ export function computeRowFingerprint(
     );
   }
 
-  const maxDepth =
-    options.maxDepth === undefined ? MAX_REDACTION_DEPTH : options.maxDepth;
+  const maxDepth = options.maxDepth === undefined ? MAX_REDACTION_DEPTH : options.maxDepth;
   if (
     typeof maxDepth !== "number" ||
     !Number.isInteger(maxDepth) ||
@@ -230,10 +209,7 @@ export function computeRowFingerprint(
 
   const hmacSecret = options.hmacSecret;
   if (hmacSecret !== undefined) {
-    if (
-      typeof hmacSecret !== "string" ||
-      hmacSecret.trim().length < MIN_HMAC_SECRET_LENGTH
-    ) {
+    if (typeof hmacSecret !== "string" || hmacSecret.trim().length < MIN_HMAC_SECRET_LENGTH) {
       throw new EmitterConfigError(
         `hmacSecret must be a string with at least ${MIN_HMAC_SECRET_LENGTH} non-whitespace characters`,
       );
@@ -261,9 +237,7 @@ export function computeRowFingerprint(
       );
     }
     if (isSensitiveJsonKey(col)) {
-      throw new EmitterConfigError(
-        "includeColumns must not include sensitive or PII column names",
-      );
+      throw new EmitterConfigError("includeColumns must not include sensitive or PII column names");
     }
     uniqueColumns.add(col);
   }
@@ -302,9 +276,7 @@ export function computeRowFingerprint(
   const algorithm = hmacSecret !== undefined ? "hmac-sha256" : "sha256";
   const digestHex =
     hmacSecret !== undefined
-      ? createHmac("sha256", hmacSecret)
-          .update(canonicalJson, "utf8")
-          .digest("hex")
+      ? createHmac("sha256", hmacSecret).update(canonicalJson, "utf8").digest("hex")
       : createHash("sha256").update(canonicalJson, "utf8").digest("hex");
 
   return Object.freeze({

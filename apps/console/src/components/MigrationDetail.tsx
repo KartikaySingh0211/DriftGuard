@@ -1,20 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
-import {
-  apiGet,
-  formatPercent,
-  formatTimestamp,
-  type ApiFailure,
-} from "@/lib/api-client";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { apiGet, formatPercent, formatTimestamp, type ApiFailure } from "@/lib/api-client";
 import type {
   DriftSummaryResponse,
   GateEvaluationResponse,
@@ -22,11 +10,7 @@ import type {
   MigrationRow,
 } from "@/lib/types";
 import { validateUuidParam } from "@/lib/validation";
-import {
-  EmergencyRollbackDialog,
-  EvaluateGateDialog,
-  ManualOverrideDialog,
-} from "./ActionDialogs";
+import { EmergencyRollbackDialog, EvaluateGateDialog, ManualOverrideDialog } from "./ActionDialogs";
 import { ErrorBanner } from "./ErrorBanner";
 import { GateTimelineTab } from "./GateTimelineTab";
 import { PoliciesTab } from "./PoliciesTab";
@@ -48,15 +32,8 @@ const DETAIL_TABS: readonly (readonly [DetailTab, string])[] = [
   ["gates", "Gate Timeline"],
 ];
 
-export function MigrationDetail({
-  migrationId,
-}: {
-  readonly migrationId: string;
-}) {
-  const validId = useMemo(
-    () => validateUuidParam(migrationId, "migrationId"),
-    [migrationId],
-  );
+export function MigrationDetail({ migrationId }: { readonly migrationId: string }) {
+  const validId = useMemo(() => validateUuidParam(migrationId, "migrationId"), [migrationId]);
   const validIdValue = validId.ok ? validId.value : null;
 
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
@@ -68,8 +45,7 @@ export function MigrationDetail({
   const [error, setError] = useState<ApiFailure | null>(null);
   const [gateRefreshToken, setGateRefreshToken] = useState(0);
 
-  const [lastActionResult, setLastActionResult] =
-    useState<GateEvaluationResponse | null>(null);
+  const [lastActionResult, setLastActionResult] = useState<GateEvaluationResponse | null>(null);
   const [rollbackOpen, setRollbackOpen] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [evaluateOpen, setEvaluateOpen] = useState(false);
@@ -97,10 +73,7 @@ export function MigrationDetail({
     const id = validIdValue;
 
     const [migRes, driftRes, gateRes] = await Promise.all([
-      apiGet<MigrationRow>(
-        `/api/migrations/${encodeURIComponent(id)}`,
-        controller.signal,
-      ),
+      apiGet<MigrationRow>(`/api/migrations/${encodeURIComponent(id)}`, controller.signal),
       apiGet<DriftSummaryResponse>(
         `/api/migrations/${encodeURIComponent(id)}/drift-summary`,
         controller.signal,
@@ -125,9 +98,7 @@ export function MigrationDetail({
       setDrift(driftRes.data);
     }
     if (gateRes.ok) {
-      const list = Array.isArray(gateRes.data.evaluations)
-        ? gateRes.data.evaluations
-        : [];
+      const list = Array.isArray(gateRes.data.evaluations) ? gateRes.data.evaluations : [];
       setLatestGate(list[0] ?? null);
       setGateFetchFailed(false);
     } else if (!gateRes.aborted) {
@@ -143,13 +114,10 @@ export function MigrationDetail({
     };
   }, [fetchOverview]);
 
-  const handleLatestGateLoaded = useCallback(
-    (latest: GateEvaluationRow | null) => {
-      setLatestGate(latest);
-      setGateFetchFailed(false);
-    },
-    [],
-  );
+  const handleLatestGateLoaded = useCallback((latest: GateEvaluationRow | null) => {
+    setLatestGate(latest);
+    setGateFetchFailed(false);
+  }, []);
 
   const handleActionCompleted = (result: GateEvaluationResponse): void => {
     setLastActionResult(result);
@@ -159,10 +127,7 @@ export function MigrationDetail({
     void fetchOverview();
   };
 
-  const handleTabKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ): void => {
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
@@ -178,10 +143,7 @@ export function MigrationDetail({
   if (!validId.ok) {
     return (
       <div className="space-y-4">
-        <Link
-          href="/"
-          className="inline-block text-xs text-sky-400 hover:text-sky-300"
-        >
+        <Link href="/" className="inline-block text-xs text-sky-400 hover:text-sky-300">
           ← Back to Migrations
         </Link>
         <div
@@ -194,9 +156,7 @@ export function MigrationDetail({
     );
   }
 
-  const comparedCount = drift
-    ? drift.matchCount + drift.mismatchCount + drift.errorCount
-    : 0;
+  const comparedCount = drift ? drift.matchCount + drift.mismatchCount + drift.errorCount : 0;
   const uncomparedCount = drift
     ? drift.pendingCount + drift.baselineOnlyCount + drift.candidateOnlyCount
     : 0;
@@ -211,9 +171,7 @@ export function MigrationDetail({
           ← Back to Migrations
         </Link>
 
-        {error ? (
-          <ErrorBanner error={error} onRetry={() => void fetchOverview()} />
-        ) : null}
+        {error ? <ErrorBanner error={error} onRetry={() => void fetchOverview()} /> : null}
 
         {loading && !migration ? (
           <div className="h-28 animate-pulse rounded-xl border border-[#1f2a3d] bg-[#0f141e]" />
@@ -228,8 +186,7 @@ export function MigrationDetail({
                 <LiveWritesBadge allowed={migration.allow_live_writes} />
               </div>
               <div className="font-mono text-xs text-slate-400">
-                {migration.slug} · {migration.baseline_service} →{" "}
-                {migration.candidate_service}
+                {migration.slug} · {migration.baseline_service} → {migration.candidate_service}
               </div>
               <div className="font-mono text-[11px] text-slate-500">
                 id: {migration.id} · updated {formatTimestamp(migration.updated_at)}
@@ -321,148 +278,128 @@ export function MigrationDetail({
             })}
           </div>
 
-          <div
-            id={`panel-${activeTab}`}
-            role="tabpanel"
-            aria-labelledby={`tab-${activeTab}`}
-          >
-          {activeTab === "overview" ? (
-            <div className="space-y-5">
-              <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    Active Traffic Split
-                  </h2>
-                  <span className="font-mono text-[11px] text-slate-400">
-                    Latest gate:{" "}
-                    {latestGate ? (
-                      <GateDecisionBadge decision={latestGate.decision} />
-                    ) : (
-                      "none"
-                    )}
-                  </span>
-                </div>
-                <TrafficSplitBar
-                  shadowPercent={migration.shadow_percent}
-                  canaryPercent={migration.canary_percent}
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Parity Rate
+          <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
+            {activeTab === "overview" ? (
+              <div className="space-y-5">
+                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-slate-100">Active Traffic Split</h2>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      Latest gate:{" "}
+                      {latestGate ? <GateDecisionBadge decision={latestGate.decision} /> : "none"}
+                    </span>
                   </div>
-                  <div className="font-mono text-2xl font-semibold text-slate-100">
-                    {drift ? formatPercent(drift.parityRate) : "—"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {drift
-                      ? `${drift.matchCount} match / ${comparedCount} compared`
-                      : "No summary loaded"}
-                  </div>
+                  <TrafficSplitBar
+                    shadowPercent={migration.shadow_percent}
+                    canaryPercent={migration.canary_percent}
+                  />
                 </div>
 
-                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Traces (Compared / Uncompared)
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      Parity Rate
+                    </div>
+                    <div className="font-mono text-2xl font-semibold text-slate-100">
+                      {drift ? formatPercent(drift.parityRate) : "—"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {drift
+                        ? `${drift.matchCount} match / ${comparedCount} compared`
+                        : "No summary loaded"}
+                    </div>
                   </div>
-                  <div className="font-mono text-2xl font-semibold text-slate-100">
-                    {drift ? drift.totalTraces : "—"}
+
+                  <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      Traces (Compared / Uncompared)
+                    </div>
+                    <div className="font-mono text-2xl font-semibold text-slate-100">
+                      {drift ? drift.totalTraces : "—"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {drift ? `${comparedCount} compared · ${uncomparedCount} uncompared` : "—"}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    {drift
-                      ? `${comparedCount} compared · ${uncomparedCount} uncompared`
-                      : "—"}
+
+                  <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      DB Mutations / Drift
+                    </div>
+                    <div
+                      className={`font-mono text-2xl font-semibold ${
+                        drift && drift.driftMutations > 0 ? "text-rose-300" : "text-slate-100"
+                      }`}
+                    >
+                      {drift ? drift.driftMutations : "—"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {drift ? `${drift.totalMutations} total mutation events` : "—"}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      Uncorrelated Orphan Mutations
+                    </div>
+                    <div
+                      className={`font-mono text-2xl font-semibold ${
+                        drift && drift.uncorrelatedOrphanMutations > 0
+                          ? "text-amber-300"
+                          : "text-slate-100"
+                      }`}
+                    >
+                      {drift ? drift.uncorrelatedOrphanMutations : "—"}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Mutations awaiting trace correlation
+                    </div>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    DB Mutations / Drift
-                  </div>
-                  <div
-                    className={`font-mono text-2xl font-semibold ${
-                      drift && drift.driftMutations > 0
-                        ? "text-rose-300"
-                        : "text-slate-100"
-                    }`}
-                  >
-                    {drift ? drift.driftMutations : "—"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {drift
-                      ? `${drift.totalMutations} total mutation events`
-                      : "—"}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-4 space-y-1">
-                  <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                    Uncorrelated Orphan Mutations
-                  </div>
-                  <div
-                    className={`font-mono text-2xl font-semibold ${
-                      drift && drift.uncorrelatedOrphanMutations > 0
-                        ? "text-amber-300"
-                        : "text-slate-100"
-                    }`}
-                  >
-                    {drift ? drift.uncorrelatedOrphanMutations : "—"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Mutations awaiting trace correlation
-                  </div>
-                </div>
-              </div>
-
-              {drift ? (
-                <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-5">
-                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    Parity Breakdown
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
-                    {(
-                      [
-                        ["Match", drift.matchCount, "text-emerald-300"],
-                        ["Mismatch", drift.mismatchCount, "text-amber-300"],
-                        ["Error", drift.errorCount, "text-rose-300"],
-                        ["Pending", drift.pendingCount, "text-slate-300"],
-                        ["Baseline Only", drift.baselineOnlyCount, "text-violet-300"],
-                        ["Candidate Only", drift.candidateOnlyCount, "text-cyan-300"],
-                      ] as const
-                    ).map(([label, count, color]) => (
-                      <div
-                        key={label}
-                        className="rounded-lg border border-[#1a2333] bg-[#090c12] p-3"
-                      >
-                        <div className="text-[11px] text-slate-400">{label}</div>
-                        <div className={`mt-0.5 font-mono text-lg font-semibold ${color}`}>
-                          {count}
+                {drift ? (
+                  <div className="rounded-xl border border-[#1f2a3d] bg-[#0f141e] p-5">
+                    <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      Parity Breakdown
+                    </h3>
+                    <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+                      {(
+                        [
+                          ["Match", drift.matchCount, "text-emerald-300"],
+                          ["Mismatch", drift.mismatchCount, "text-amber-300"],
+                          ["Error", drift.errorCount, "text-rose-300"],
+                          ["Pending", drift.pendingCount, "text-slate-300"],
+                          ["Baseline Only", drift.baselineOnlyCount, "text-violet-300"],
+                          ["Candidate Only", drift.candidateOnlyCount, "text-cyan-300"],
+                        ] as const
+                      ).map(([label, count, color]) => (
+                        <div
+                          key={label}
+                          className="rounded-lg border border-[#1a2333] bg-[#090c12] p-3"
+                        >
+                          <div className="text-[11px] text-slate-400">{label}</div>
+                          <div className={`mt-0.5 font-mono text-lg font-semibold ${color}`}>
+                            {count}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+                ) : null}
+              </div>
+            ) : null}
 
-          {activeTab === "traces" ? (
-            <TracesInspectorTab migrationId={migration.id} />
-          ) : null}
+            {activeTab === "traces" ? <TracesInspectorTab migrationId={migration.id} /> : null}
 
-          {activeTab === "policies" ? (
-            <PoliciesTab migrationId={migration.id} />
-          ) : null}
+            {activeTab === "policies" ? <PoliciesTab migrationId={migration.id} /> : null}
 
-          {activeTab === "gates" ? (
-            <GateTimelineTab
-              migrationId={migration.id}
-              refreshToken={gateRefreshToken}
-              onLatestLoaded={handleLatestGateLoaded}
-            />
-          ) : null}
+            {activeTab === "gates" ? (
+              <GateTimelineTab
+                migrationId={migration.id}
+                refreshToken={gateRefreshToken}
+                onLatestLoaded={handleLatestGateLoaded}
+              />
+            ) : null}
           </div>
 
           <EmergencyRollbackDialog
