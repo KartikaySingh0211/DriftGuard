@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **GitHub Actions CI Workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)):**
+  - Two parallel least-privilege jobs on `ubuntu-latest` with Node 24 (`permissions: contents: read`, `persist-credentials: false`, zero repository secrets, `concurrency` cancellation, `timeout-minutes: 15`):
+    - `verify`: `npm ci`, `npm audit --omit=dev --audit-level=high`, `npm run build` (all 6 workspaces incl. `next build`), `npm run typecheck`, `npm test`, and syntax validation of `scripts/demo-e2e.mjs` and `examples/orders-python/server.py`.
+    - `integration-postgres16`: builds `@driftguard/control-plane` dependencies, pre-pulls `postgres:16-alpine`, runs `npm run test:integration --workspace=@driftguard/control-plane`, and cleans up `dg-cp-pg` / `dg-gate-pg` with `if: always()`.
+  - Recorded decision in [`docs/adr/0010-github-actions-ci-workflow.md`](./docs/adr/0010-github-actions-ci-workflow.md).
+
 ## [0.4.0] - 2027-01-01
 
 Phase 4 release — **Cutover Console & Reproducible Proof** (Sub-Phases 4.1 & 4.2).

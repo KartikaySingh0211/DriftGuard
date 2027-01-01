@@ -425,8 +425,9 @@ Every feature, schema change, proxy rule, dependency, policy change, or architec
 | **[ADR-0007](docs/adr/0007-sliding-window-gate-fsm-and-rollback-audit.md)** | Sliding-Window Gate FSM & Rollback Audit Trail | Accepted | Opt-in polling `GateWorkerService` (`intervalMs = 0` default), drift-first priority FSM (hard DB drift rolls back below `min_sample_size`, 2-consecutive-window p99 `HOLD`), 64-bit `pg_advisory_xact_lock`, append-only `cutover_policies`/`gate_evaluations`, atomic `migrations` rollback reset, scope-restricted credentials (`HMAC`: `ingest`/`read` only), bound/redacted overrides (`422` `PASS` over active `ROLLBACK`), `16 KiB` control body cap, and post-commit SSRF-hardened `RollbackWebhookClient`. |
 | **[ADR-0008](docs/adr/0008-operator-console-bff-and-ui-architecture.md)** | Operator Console BFF Proxy & UI Architecture | Accepted | Next.js `16.5.3` App Router same-origin BFF (`@driftguard/console`), per-request CSPRNG CSP nonces via `src/proxy.ts` (zero `'unsafe-eval'` in prod), direct `node:http`/`node:https` upstream transport (`agent: false`, no redirects, `1 MiB`/`16 MiB` caps), in-handler CSRF (`Sec-Fetch-Site` + `Origin` + `X-Console-Action: 1` + `<= 16 KiB`), browser-safe `validation.ts`, single-flight bounded polling (`10s`/`5s` min), and explicit fail-closed confirmations. |
 | **[ADR-0009](docs/adr/0009-e2e-migration-benchmark-and-demo-harness.md)** | End-to-End Migration Benchmark & Demo Harness | Accepted | Standalone Node.js `scripts/demo-e2e.mjs` (`npm run demo` / `make demo`, `shell: false`, CSPRNG ephemeral secrets), stdlib Python baseline + zero-crate hardened Dockerized Rust candidate (`rust:1.86-alpine` → `alpine:3.21`, non-root `USER 10001:10001`), startup-only `ORDERS_FAULT_MODE` allowlist (`ORDERS_HANG_MS <= 10000`), real `hmac-sha256` `db_row_mismatch` correlation, and live `@driftguard/console` + PostgreSQL 16 verification. |
+| **[ADR-0010](docs/adr/0010-github-actions-ci-workflow.md)** | GitHub Actions CI Workflow | Accepted | Two parallel least-privilege jobs (`verify` and `integration-postgres16`) running on Node 24 (`permissions: contents: read`, `persist-credentials: false`, zero secrets): `npm audit --omit=dev --audit-level=high`, `build`, `typecheck`, `npm test`, fixture syntax checks, and live Docker `postgres:16-alpine` integration tests (`if: always()` cleanup). |
 
-All roadmap ADRs (`ADR-0001` through `ADR-0009`) are accepted and linked above.
+All roadmap ADRs (`ADR-0001` through `ADR-0009`) plus operational CI ADR (`ADR-0010`) are accepted and linked above.
 
 ---
 
@@ -441,6 +442,7 @@ All roadmap ADRs (`ADR-0001` through `ADR-0009`) are accepted and linked above.
 - ⚙️ **[docs/runbooks/proxy-deployment-and-tuning.md](docs/runbooks/proxy-deployment-and-tuning.md)** — Operator guide for `driftguard-proxy` CLI flags, env vars, safe production checklist, Admin API, queue/pool tuning, benchmarking, and troubleshooting.
 - 🚨 **[docs/runbooks/rollback-and-drift.md](docs/runbooks/rollback-and-drift.md)** — Operator SOP for `HOLD`/`ROLLBACK` triggers, trace correlation inspection, DB fingerprint debugging, and safe re-entry.
 - 📝 **[CHANGELOG.md](CHANGELOG.md)** — Keep a Changelog release history and SemVer milestone map.
+- ✅ **[.github/workflows/ci.yml](.github/workflows/ci.yml)** — GitHub Actions CI workflow (build, typecheck, unit/security/bundle tests, production audit, and PostgreSQL 16 integration tests).
 - ✅ **[.github/pull_request_template.md](.github/pull_request_template.md)** — Mandatory PR checklist template.
 
 ---
