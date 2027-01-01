@@ -46,6 +46,7 @@ export const COLLECTOR_DEFAULTS = {
   retryMaxAttempts: 3,
   reconnectInitialMs: 250,
   reconnectMaxMs: 15_000,
+  reconnectGraceMs: 5_000,
   keepaliveIntervalMs: 15_000,
   keepaliveTimeoutMs: 3_000,
   correlatorMaxEntries: 10_000,
@@ -90,6 +91,7 @@ export interface CollectorConfigInput {
   retryMaxAttempts?: number | undefined;
   reconnectInitialMs?: number | undefined;
   reconnectMaxMs?: number | undefined;
+  reconnectGraceMs?: number | undefined;
   keepaliveIntervalMs?: number | undefined;
   keepaliveTimeoutMs?: number | undefined;
   correlatorMaxEntries?: number | undefined;
@@ -116,6 +118,7 @@ export interface CollectorConfig {
   readonly retryMaxAttempts: number;
   readonly reconnectInitialMs: number;
   readonly reconnectMaxMs: number;
+  readonly reconnectGraceMs: number;
   readonly keepaliveIntervalMs: number;
   readonly keepaliveTimeoutMs: number;
   readonly correlatorMaxEntries: number;
@@ -708,6 +711,13 @@ export function loadCollectorConfig(input: CollectorConfigInput): CollectorConfi
     ),
     reconnectInitialMs,
     reconnectMaxMs,
+    reconnectGraceMs: validateIntInRange(
+      "reconnectGraceMs",
+      input.reconnectGraceMs,
+      0,
+      60_000,
+      COLLECTOR_DEFAULTS.reconnectGraceMs,
+    ),
     keepaliveIntervalMs: validateIntInRange(
       "keepaliveIntervalMs",
       input.keepaliveIntervalMs,
@@ -824,6 +834,7 @@ export function loadCollectorConfigFromEnv(env: NodeJS.ProcessEnv = process.env)
     retryMaxAttempts: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_RETRY_MAX_ATTEMPTS"),
     reconnectInitialMs: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_RECONNECT_INITIAL_MS"),
     reconnectMaxMs: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_RECONNECT_MAX_MS"),
+    reconnectGraceMs: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS"),
     keepaliveIntervalMs: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_KEEPALIVE_INTERVAL_MS"),
     keepaliveTimeoutMs: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_KEEPALIVE_TIMEOUT_MS"),
     correlatorMaxEntries: parseOptionalEnvInt(env, "DRIFTGUARD_COLLECTOR_CORRELATOR_MAX_ENTRIES"),

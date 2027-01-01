@@ -6,8 +6,10 @@ This directory contains versioned PostgreSQL migrations, deterministic redacted 
 
 - `migrations/0001_initial_schema.sql` — Creates `schema_migrations`, `migrations`, `cutover_policies`, `traffic_traces`, `db_mutation_events`, `gate_evaluations`, triggers, constraints, and targeted B-tree/partial indexes.
 - `migrations/0001_initial_schema.down.sql` — Reverse-order teardown for disposable/development environments only.
-- `migrations/0002_mutation_event_idempotency.sql` — Additive migration (branch `feat/listen-notify-collector`, pending review/merge) extending `db_mutation_events` with nullable `event_key TEXT CHECK (event_key IS NULL OR event_key ~ '^sha256:[0-9a-f]{64}$')` and partial unique index `uq_db_mutation_events_migration_event_key` on `(migration_id, event_key) WHERE event_key IS NOT NULL`.
+- `migrations/0002_mutation_event_idempotency.sql` — Additive migration extending `db_mutation_events` with nullable `event_key TEXT CHECK (event_key IS NULL OR event_key ~ '^sha256:[0-9a-f]{64}$')` and partial unique index `uq_db_mutation_events_migration_event_key` on `(migration_id, event_key) WHERE event_key IS NOT NULL`.
 - `migrations/0002_mutation_event_idempotency.down.sql` — Reverts `uq_db_mutation_events_migration_event_key`, drops `event_key`, and deletes `'0002_mutation_event_idempotency'` from `schema_migrations`.
+- `migrations/0003_gate_p99_breached_column.sql` — Additive migration adding `p99_breached BOOLEAN NOT NULL DEFAULT false` to `gate_evaluations` so consecutive-window latency gating reads typed state instead of parsing `reason` text ([ADR-0013](../docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md)).
+- `migrations/0003_gate_p99_breached_column.down.sql` — Drops `p99_breached` from `gate_evaluations` and deletes `'0003_gate_p99_breached_column'` from `schema_migrations`.
 - `seeds/001_sample_migration.sql` — Idempotent, fully redacted fixture dataset (including an out-of-order DB mutation event with `trace_id = NULL` and valid full 64-hex SHA-256 row fingerprints).
 - `hooks/row_fingerprint_emitter.sql` — **Opt-in** PostgreSQL 13+ trigger hook (`driftguard_emit_row_fingerprint()`) emitting metadata-only `pg_notify` row fingerprint events (NOT automatically applied by `0001_initial_schema.sql`).
 
@@ -24,6 +26,7 @@ Using `psql`:
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0001_initial_schema.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0002_mutation_event_idempotency.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0003_gate_p99_breached_column.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seeds/001_sample_migration.sql
 ```
 
@@ -32,6 +35,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seeds/001_sample_migration.sql
 Rollback (disposable/development databases ONLY):
 
 ```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0003_gate_p99_breached_column.down.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0002_mutation_event_idempotency.down.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0001_initial_schema.down.sql
 ```
@@ -81,7 +85,7 @@ CREATE TRIGGER trg_orders_driftguard_fingerprint
    -- Optional notification channel override (default: 'driftguard_mutations'):
    SELECT pg_catalog.set_config('driftguard.notify_channel', 'my_dg_channel', true);
    ```
-2. **Bind `runtimeSide` to the authenticated DB connection source:** [`@driftguard/collector`](../packages/collector/src/index.ts) (branch `feat/listen-notify-collector`, pending review/merge) derives `runtimeSide` from the authenticated database connection (baseline DB vs. candidate DB) and rejects & drops any notification whose `driftguard.runtime_side` disagrees.
+2. **Bind `runtimeSide` to the authenticated DB connection source:** [`@driftguard/collector`](../packages/collector/src/index.ts) derives `runtimeSide` from the authenticated database connection (baseline DB vs. candidate DB) and rejects & drops any notification whose `driftguard.runtime_side` disagrees.
 3. **Never pass HMAC secrets in GUCs** (GUCs may appear in logs, diagnostics, or `pg_stat_activity`).
 4. **Unkeyed SHA-256 PII warning:** PostgreSQL emits an **unkeyed** `sha256:...` digest. NEVER include PII, secrets, or low-entropy sensitive columns in `TG_ARGV` because unkeyed digests are vulnerable to offline dictionary/rainbow-table reversal. Allowlisted column identifiers must match `^[A-Za-z_][A-Za-z0-9_]{0,62}$`.
 5. **Known JS ↔ PG edge cases:** Extreme float exponents (e.g., `1e-7`) format as fixed decimals via `trim_scale()` in PostgreSQL vs. exponential notation in JS `String(num)`, and `timestamptz`/`date` values format with `+00:00` via `to_jsonb()` vs. `Z` in JS `toISOString()`.
@@ -108,7 +112,7 @@ Unset or omit `driftguard.trace_key` / `driftguard.runtime_side` for an immediat
 
 Verified against both embedded PostgreSQL WASM (`@electric-sql/pglite`) and a live ephemeral **`PostgreSQL 16.16` (`postgres:16-alpine`) Docker** instance:
 
-- Applied `db/migrations/0001_initial_schema.sql` cleanly.
+- Applied `db/migrations/0001_initial_schema.sql`, `0002_mutation_event_idempotency.sql`, and `0003_gate_p99_breached_column.sql` cleanly (`pglite` contract tests plus live PG16 integration suites for `@driftguard/control-plane` `21/21` and `@driftguard/collector` `6/6`).
 - Verified `db/seeds/001_sample_migration.sql` is idempotent across repeated runs.
 - Verified least-privilege role grants (`driftguard_migrator`, `driftguard_writer`, `driftguard_reader`), including permission denials for `driftguard_writer` and `driftguard_reader` on restricted actions.
 - Verified superuser append-only `gate_evaluations` triggers deny mutations (`UPDATE`, `DELETE`, `TRUNCATE`).

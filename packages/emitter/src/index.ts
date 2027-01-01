@@ -5,6 +5,7 @@
 export {
   EmitterConfigError,
   type CorrelatedMutationEvent,
+  type CorrelationStatus,
   type CorrelatorConfig,
   type CorrelatorIngestResult,
   type CorrelatorSnapshot,

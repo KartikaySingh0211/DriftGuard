@@ -7,6 +7,7 @@ const MIG_A = "5b7c8b8e-4c6e-4d5e-9d1a-1234567890ab";
 const MIG_B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const FP_A = "sha256:037bf39a0add00dc5a17793c84c064eaac26e0ff4c10ef989722c86f6a02c37a";
 const FP_B = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+const FP_C = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
 
 function makeRecord(overrides = {}) {
   return {
@@ -146,7 +147,7 @@ describe("DbMutationCorrelator", () => {
       clock: () => now,
     });
 
-    // Fingerprint mismatch
+    // Fingerprint mismatch (buffered until flush/eviction so reordered peers can match)
     correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-fp-mismatch",
@@ -154,24 +155,16 @@ describe("DbMutationCorrelator", () => {
         rowFingerprint: FP_A,
       }),
     );
-    const fpMismatch = correlator.ingest(
+    const fpMismatchPending = correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-fp-mismatch",
         runtimeSide: "candidate",
         rowFingerprint: FP_B,
       }),
     );
-    assert.equal(fpMismatch.emitted.length, 2);
-    assert.equal(
-      fpMismatch.emitted.find((e) => e.runtimeSide === "baseline").driftAgainstBaseline,
-      false,
-    );
-    assert.equal(
-      fpMismatch.emitted.find((e) => e.runtimeSide === "candidate").driftAgainstBaseline,
-      true,
-    );
+    assert.equal(fpMismatchPending.emitted.length, 0);
 
-    // Operation mismatch
+    // Operation mismatch (fills capacity = 2)
     correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-op-mismatch",
@@ -179,16 +172,25 @@ describe("DbMutationCorrelator", () => {
         operation: "INSERT",
       }),
     );
-    correlator.ingest(
+
+    // Third key triggers capacity eviction of oldest pending bucket (fp-mismatch)
+    const capRes = correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-op-mismatch",
         runtimeSide: "candidate",
         operation: "UPDATE",
       }),
     );
+    assert.equal(capRes.emitted.length, 2);
+    const evictedBase = capRes.emitted.find((e) => e.runtimeSide === "baseline");
+    const evictedCand = capRes.emitted.find((e) => e.runtimeSide === "candidate");
+    assert.equal(evictedBase.driftAgainstBaseline, false);
+    assert.equal(evictedBase.correlationStatus, "mismatch");
+    assert.equal(evictedCand.driftAgainstBaseline, true);
+    assert.equal(evictedCand.correlationStatus, "mismatch");
+    assert.equal(correlator.snapshot().evictedCapacity, 1);
 
-    // Third key triggers capacity eviction of oldest unmatched pending bucket (INSERT above)
-    // after evicting the empty completed sentinel bucket for fp-mismatch
+    // Table mismatch triggers another capacity eviction
     correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-tbl-mismatch",
@@ -196,19 +198,22 @@ describe("DbMutationCorrelator", () => {
         tableName: "public.a",
       }),
     );
-    const capRes = correlator.ingest(
+    const tblCapRes = correlator.ingest(
       makeRecord({
         traceKey: "dg-trace-tbl-mismatch",
         runtimeSide: "candidate",
         tableName: "public.b",
       }),
     );
-    assert.equal(capRes.emitted.length >= 1, true);
+    assert.equal(tblCapRes.emitted.length >= 1, true);
     assert.equal(
-      capRes.emitted.every((e) => e.driftAgainstBaseline === true),
+      tblCapRes.emitted.every((e) => e.driftAgainstBaseline === true),
       true,
     );
-    assert.equal(correlator.snapshot().evictedCapacity >= 1, true);
+    assert.equal(
+      tblCapRes.emitted.every((e) => e.correlationStatus === "unmatched"),
+      true,
+    );
 
     // flushExpired emits remaining unmatched entries as drift
     now = 1_000;
@@ -218,7 +223,145 @@ describe("DbMutationCorrelator", () => {
       expired.every((e) => e.driftAgainstBaseline === true),
       true,
     );
+    assert.equal(
+      expired.every((e) => e.correlationStatus === "unmatched"),
+      true,
+    );
     assert.equal(correlator.snapshot().pendingEvents, 0);
+  });
+
+  it("matches reordered inserts [fpA, fpB] vs [fpB, fpA] with zero false drift", () => {
+    const correlator = new DbMutationCorrelator({ ttlMs: 5_000, clock: () => 0 });
+    const traceKey = "dg-trace-reordered-001";
+
+    assert.equal(
+      correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_A }))
+        .emitted.length,
+      0,
+    );
+    assert.equal(
+      correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_B }))
+        .emitted.length,
+      0,
+    );
+
+    const m1 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_B }),
+    );
+    assert.equal(m1.emitted.length, 2);
+    assert.equal(
+      m1.emitted.every((e) => e.rowFingerprint === FP_B && e.driftAgainstBaseline === false),
+      true,
+    );
+    assert.equal(
+      m1.emitted.every((e) => e.correlationStatus === "matched"),
+      true,
+    );
+
+    const m2 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_A }),
+    );
+    assert.equal(m2.emitted.length, 2);
+    assert.equal(
+      m2.emitted.every((e) => e.rowFingerprint === FP_A && e.driftAgainstBaseline === false),
+      true,
+    );
+    assert.equal(
+      m2.emitted.every((e) => e.correlationStatus === "matched"),
+      true,
+    );
+
+    assert.deepEqual(correlator.flushAll(), []);
+    const snap = correlator.snapshot();
+    assert.equal(snap.correlatedMatched, 2);
+    assert.equal(snap.correlatedDrift, 0);
+    assert.equal(snap.overflowDuplicates, 0);
+  });
+
+  it("matches interleaved duplicate multisets [fpA, fpA, fpB] vs [fpB, fpA, fpA] with zero false drift", () => {
+    const correlator = new DbMutationCorrelator({ ttlMs: 5_000, clock: () => 0 });
+    const traceKey = "dg-trace-multiset-001";
+
+    correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_A }));
+    const m1 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_B }),
+    );
+    assert.equal(m1.emitted.length, 0);
+
+    correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_A }));
+    const m2 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_A }),
+    );
+    assert.equal(m2.emitted.length, 2);
+    assert.equal(
+      m2.emitted.every((e) => e.rowFingerprint === FP_A && e.driftAgainstBaseline === false),
+      true,
+    );
+
+    const m3 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_B }),
+    );
+    assert.equal(m3.emitted.length, 2);
+    assert.equal(
+      m3.emitted.every((e) => e.rowFingerprint === FP_B && e.driftAgainstBaseline === false),
+      true,
+    );
+
+    const m4 = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_A }),
+    );
+    assert.equal(m4.emitted.length, 2);
+    assert.equal(
+      m4.emitted.every((e) => e.rowFingerprint === FP_A && e.driftAgainstBaseline === false),
+      true,
+    );
+
+    assert.deepEqual(correlator.flushAll(), []);
+    const snap = correlator.snapshot();
+    assert.equal(snap.correlatedMatched, 3);
+    assert.equal(snap.correlatedDrift, 0);
+  });
+
+  it("matches shared fpA with zero drift and emits fpB/fpC mismatch cleanly on flush", () => {
+    let now = 0;
+    const correlator = new DbMutationCorrelator({ ttlMs: 1_000, clock: () => now });
+    const traceKey = "dg-trace-partial-mismatch-001";
+
+    correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_A }));
+    correlator.ingest(makeRecord({ traceKey, runtimeSide: "baseline", rowFingerprint: FP_B }));
+
+    const matchedRes = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_A }),
+    );
+    assert.equal(matchedRes.emitted.length, 2);
+    assert.equal(
+      matchedRes.emitted.every(
+        (e) => e.rowFingerprint === FP_A && e.driftAgainstBaseline === false,
+      ),
+      true,
+    );
+
+    const bufferedMismatch = correlator.ingest(
+      makeRecord({ traceKey, runtimeSide: "candidate", rowFingerprint: FP_C }),
+    );
+    assert.equal(bufferedMismatch.emitted.length, 0);
+
+    now = 1_000;
+    const flushed = correlator.flushExpired();
+    assert.equal(flushed.length, 2);
+    const baseMismatch = flushed.find((e) => e.runtimeSide === "baseline");
+    const candMismatch = flushed.find((e) => e.runtimeSide === "candidate");
+    assert.equal(baseMismatch.rowFingerprint, FP_B);
+    assert.equal(baseMismatch.driftAgainstBaseline, false);
+    assert.equal(baseMismatch.correlationStatus, "mismatch");
+    assert.equal(candMismatch.rowFingerprint, FP_C);
+    assert.equal(candMismatch.driftAgainstBaseline, true);
+    assert.equal(candMismatch.correlationStatus, "mismatch");
+
+    const snap = correlator.snapshot();
+    assert.equal(snap.correlatedMatched, 1);
+    assert.equal(snap.correlatedDrift, 1);
+    assert.equal(snap.flushedUnmatched, 0);
   });
 
   it("emits drift on flushAll for any pending unmatched event and rejects invalid records", () => {

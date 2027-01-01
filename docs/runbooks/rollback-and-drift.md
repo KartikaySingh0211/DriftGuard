@@ -20,8 +20,8 @@ Standard operating procedure for diagnosing, containing, and recovering from aut
 5. **`HOLD` — Soft Parity Threshold:**
    - `parity_rate < min_parity_rate` (at or above `hard_parity_floor`).
 6. **`HOLD` — Sustained Tail-Latency Regression (2 Consecutive Windows):**
-   - `p99_ratio > max_p99_ratio` (or `baseline_p99_ms` missing/`<= 0` while `candidate_p99_ms > 0`) for **2 consecutive non-`insufficient_samples` windows** → `HOLD` (`p99_ratio > max_p99_ratio for 2 consecutive windows`).
-   - A **single** breaching window returns `PASS` tagged with `p99_spike_watch` to prevent false alarms from transient GC/cold-start spikes.
+   - `p99_ratio > max_p99_ratio` (or `baseline_p99_ms` missing/`<= 0` while `candidate_p99_ms > 0`) for **2 consecutive non-`insufficient_samples` windows** (tracked via explicit `gate_evaluations.p99_breached`, [`0003_gate_p99_breached_column.sql`](../../db/migrations/0003_gate_p99_breached_column.sql)) → `HOLD` (`p99_ratio > max_p99_ratio for 2 consecutive windows`).
+   - A **single** breaching window returns `PASS` tagged with `p99_spike_watch` and `p99_breached = true` to prevent false alarms from transient GC/cold-start spikes. `insufficient_samples`, manual rollbacks, and manual overrides persist `p99_breached = false`.
 7. **`PASS`:** All thresholds satisfied.
 
 ## Prerequisites & Auth
@@ -113,7 +113,9 @@ When the control plane commits a `ROLLBACK`, it calls `PUT <DRIFTGUARD_PROXY_ADM
 ## Recovery & Re-Entry Checklist
 1. **Reproduce & lock regression:** Fix the divergence in the candidate runtime and add the sanitized failing payload as a regression fixture executed with:
    ```bash
-   npx driftguard-replay --fixtures fixtures/replay/core-cases.json --format text
+   npm run replay -- --fixtures fixtures/replay/core-cases.json --format text
+   # or, via compiled CLI binary:
+   npx --no-install driftguard-replay --fixtures fixtures/replay/core-cases.json --format text
    ```
 2. **Clear proxy live-write flag (if applicable):** If the rollback involved a live canary, restart `@driftguard/proxy` with `allowLiveWrites: false`.
 3. **Verify clean shadow run:** Record an updated shadow policy version via `POST /v1/migrations/:id/policies` (remembering it does not mutate `migrations` automatically), re-enable controlled shadow traffic via authorized operator/DB promotion and proxy `PUT /policy`, and confirm zero DB drift events.
@@ -163,14 +165,16 @@ npm run start -w @driftguard/console
 
 ## Collector Operations & Troubleshooting (`driftguard-collector`)
 
-The live PostgreSQL `LISTEN/NOTIFY` collector daemon ([`packages/collector/`](../../packages/collector/src/index.ts), binary `driftguard-collector`, on branch `feat/listen-notify-collector` pending review/merge; see [ADR-0012](../adr/0012-listen-notify-collector.md)) consumes metadata-only `pg_notify` events from [`db/hooks/row_fingerprint_emitter.sql`](../../db/hooks/row_fingerprint_emitter.sql) and forwards them as HMAC-SHA256-signed `orphanMutations` batches to `@driftguard/control-plane`.
+The live PostgreSQL `LISTEN/NOTIFY` collector daemon ([`packages/collector/`](../../packages/collector/src/index.ts), binary `driftguard-collector`; see [ADR-0012](../adr/0012-listen-notify-collector.md)) consumes metadata-only `pg_notify` events from [`db/hooks/row_fingerprint_emitter.sql`](../../db/hooks/row_fingerprint_emitter.sql) and forwards them as HMAC-SHA256-signed `orphanMutations` batches to `@driftguard/control-plane`.
 
-### 1. Apply the Idempotency Migration
-Apply [`db/migrations/0002_mutation_event_idempotency.sql`](../../db/migrations/0002_mutation_event_idempotency.sql) to the control-plane database before starting `driftguard-collector` (note: `CREATE UNIQUE INDEX` takes a share lock on existing large `db_mutation_events` tables; see [`db/README.md`](../../db/README.md)):
+### 1. Apply Migrations `0002` and `0003`
+Apply [`db/migrations/0002_mutation_event_idempotency.sql`](../../db/migrations/0002_mutation_event_idempotency.sql) (and [`db/migrations/0003_gate_p99_breached_column.sql`](../../db/migrations/0003_gate_p99_breached_column.sql) for typed gate `p99_breached` state) to the control-plane database before starting `driftguard-collector` (note: `CREATE UNIQUE INDEX` takes a share lock on existing large `db_mutation_events` tables; see [`db/README.md`](../../db/README.md)):
 
 ```bash
 psql "$CONTROL_PLANE_DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f db/migrations/0002_mutation_event_idempotency.sql
+psql "$CONTROL_PLANE_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f db/migrations/0003_gate_p99_breached_column.sql
 ```
 
 Ensure `db/hooks/row_fingerprint_emitter.sql` and triggers are attached to the target tables in your baseline and candidate databases.
@@ -225,6 +229,7 @@ All logs are counter-only NDJSON emitted to stdout/stderr with zero raw payloads
 | :--- | :--- | :--- |
 | `runtimeSideSpoofRejected` > 0 (`notify_payload_rejected`, `reasonCode: "RUNTIME_SIDE_MISMATCH"`) | A `pg_notify` payload carried a `runtimeSide` disagreeing with its authenticated PostgreSQL connection (e.g., baseline DB emitted `"candidate"`). | Audit `set_config('driftguard.runtime_side', ..., true)` in the application/pool for that DB side. Do **not** disable provenance checking; events remain dropped until fixed. |
 | `pg_reconnecting` with `nonDurableGapPossible: true` | PostgreSQL listener disconnected, timed out on `SELECT 1` keepalive, or failed initial connect (`reasonCode`, optional 5-char `pgCode`). | Check DB availability, network/TLS, and `pg_stat_activity` (`application_name = 'driftguard-collector'`). Because `LISTEN/NOTIFY` is **non-durable**, treat the disconnect window as potentially missing out-of-band mutation events before advancing a cutover gate. |
+| `correlator_unmatched_during_reconnect_grace` (`suppressedReconnectGraceDrift` > 0) | A single-sided `correlationStatus === "unmatched"` mutation event expired inside `DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS` (default `5000` ms) after a reconnect. | Inspect `reconnectCount` and PostgreSQL connectivity. Verified two-sided `"mismatch"` and `"overflow_duplicate"` events are **not** suppressed. If running a single-sided baseline-only collector that expects unmatched events to emit, set `DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS=0`. |
 | `droppedQueueFull` > 0 | Notification burst or slow/unavailable control plane filled `maxQueuedEvents` (`5000`) or `maxQueuedBytes` (`8 MiB`) under `drop_newest`. | Check `@driftguard/control-plane` health (`GET /v1/healthz`), HTTP `429`/`5xx` logs (`sink_batch_failed`), and network latency. Increase `DRIFTGUARD_COLLECTOR_MAX_QUEUED_EVENTS` / `DRIFTGUARD_COLLECTOR_MAX_QUEUED_BYTES` or `DRIFTGUARD_COLLECTOR_MAX_IN_FLIGHT_BATCHES` if sustained burst capacity is required. |
 | `sink_batch_unexpected_error` (`reasonCode: "SINK_UNEXPECTED_ERROR"`) | Unexpected exception while dispatching or retrying a batch in `CollectorIngestSink`. | Inspect collector stderr/stdout around the timestamp, verify `DRIFTGUARD_INGEST_URL` and control-plane stability, and compare `sinkExportErrors` on `collector_stopped` to quantify dropped items. |
 | `collector_shutdown_failed` (`reasonCode: "SHUTDOWN_FAILED"`) | `collector.stop()` rejected during `SIGINT`/`SIGTERM` draining. | Check control-plane reachability during shutdown and consider raising `DRIFTGUARD_COLLECTOR_SHUTDOWN_TIMEOUT_MS` (up to `60000` ms) if large queues need longer drain time. Process exits with code `1`. |

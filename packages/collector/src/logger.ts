@@ -19,6 +19,7 @@ const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   "collector_shutdown_failed",
   "pg_listening",
   "pg_reconnecting",
+  "correlator_unmatched_during_reconnect_grace",
   "notify_payload_rejected",
   "sink_batch_too_large",
   "sink_batch_failed",
@@ -46,6 +47,7 @@ export interface CollectorLogEvent {
   readonly droppedInvalidPayload?: number | undefined;
   readonly runtimeSideSpoofRejected?: number | undefined;
   readonly reconnectCount?: number | undefined;
+  readonly suppressedReconnectGraceDrift?: number | undefined;
   readonly correlatorFlushed?: number | undefined;
   readonly sinkExportErrors?: number | undefined;
   readonly sinkExportedBatches?: number | undefined;
@@ -138,6 +140,7 @@ export class CollectorLogger {
       ["droppedInvalidPayload", safeNonNegInt(entry.droppedInvalidPayload)],
       ["runtimeSideSpoofRejected", safeNonNegInt(entry.runtimeSideSpoofRejected)],
       ["reconnectCount", safeNonNegInt(entry.reconnectCount)],
+      ["suppressedReconnectGraceDrift", safeNonNegInt(entry.suppressedReconnectGraceDrift)],
       ["correlatorFlushed", safeNonNegInt(entry.correlatorFlushed)],
       ["sinkExportErrors", safeNonNegInt(entry.sinkExportErrors)],
       ["sinkExportedBatches", safeNonNegInt(entry.sinkExportedBatches)],

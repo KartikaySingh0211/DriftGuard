@@ -58,6 +58,7 @@ export interface CollectorMetrics {
   readonly runtimeSideSpoofRejected: number;
   readonly droppedQueueFull: number;
   readonly reconnectCount: number;
+  readonly suppressedReconnectGraceDrift: number;
   readonly correlatorFlushed: number;
   readonly baselineConnected: boolean;
   readonly candidateConnected: boolean;
@@ -197,18 +198,53 @@ export function createCollector(
   let runtimeSideSpoofRejected = 0;
   let droppedQueueFull = 0;
   let reconnectCount = 0;
+  let suppressedReconnectGraceDrift = 0;
+  let reconnectGraceUntilMs = 0;
   let correlatorFlushed = 0;
+
+  const activateReconnectGrace = (): void => {
+    if (config.reconnectGraceMs > 0) {
+      reconnectGraceUntilMs = Math.max(reconnectGraceUntilMs, nowMs() + config.reconnectGraceMs);
+    }
+  };
 
   const emitCorrelated = (events: readonly Parameters<typeof sink.enqueue>[0][]): void => {
     if (events.length === 0) {
       return;
     }
-    const accepted = sink.enqueueMany(events);
-    const dropped = events.length - accepted;
+    const inReconnectGrace = config.reconnectGraceMs > 0 && nowMs() < reconnectGraceUntilMs;
+    const toSend: Parameters<typeof sink.enqueue>[0][] = [];
+
+    for (const event of events) {
+      if (
+        inReconnectGrace &&
+        event.correlationStatus === "unmatched" &&
+        event.driftAgainstBaseline === true
+      ) {
+        suppressedReconnectGraceDrift += 1;
+        logger.emit({
+          level: "warn",
+          event: "correlator_unmatched_during_reconnect_grace",
+          migrationId: config.migrationId,
+          side: event.runtimeSide,
+          reasonCode: "RECONNECT_GRACE_SUPPRESSED",
+          suppressedReconnectGraceDrift,
+          nonDurableGapPossible: true,
+        });
+        continue;
+      }
+      toSend.push(event);
+    }
+
+    if (toSend.length === 0) {
+      return;
+    }
+    const accepted = sink.enqueueMany(toSend);
+    const dropped = toSend.length - accepted;
     if (dropped > 0) {
       droppedQueueFull += dropped;
     }
-    correlatorFlushed += events.length;
+    correlatorFlushed += toSend.length;
   };
 
   const handleNotification = (side: RuntimeSide, msg: CollectorNotificationMessage): void => {
@@ -305,6 +341,7 @@ export function createCollector(
       return;
     }
     reconnectCount += 1;
+    activateReconnectGrace();
     const backoffMs = computeBackoffMs(state.reconnectAttempt);
     state.reconnectAttempt += 1;
 
@@ -456,6 +493,9 @@ export function createCollector(
 
       state.connected = true;
       state.reconnectAttempt = 0;
+      if (reconnectCount >= 1) {
+        activateReconnectGrace();
+      }
       startKeepalive(state, epoch);
 
       logger.emit({
@@ -505,6 +545,7 @@ export function createCollector(
       runtimeSideSpoofRejected,
       droppedQueueFull,
       reconnectCount,
+      suppressedReconnectGraceDrift,
       correlatorFlushed,
       baselineConnected: baselineState?.connected ?? false,
       candidateConnected: candidateState?.connected ?? false,
@@ -604,6 +645,7 @@ export function createCollector(
       droppedInvalidPayload: metrics.droppedInvalidPayload,
       runtimeSideSpoofRejected: metrics.runtimeSideSpoofRejected,
       reconnectCount: metrics.reconnectCount,
+      suppressedReconnectGraceDrift: metrics.suppressedReconnectGraceDrift,
       correlatorFlushed: metrics.correlatorFlushed,
       sinkExportErrors: metrics.sink.exportErrors,
       sinkExportedBatches: metrics.sink.exportedBatches,

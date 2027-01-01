@@ -8,6 +8,7 @@
  *   - Python baseline service (examples/orders-python/server.py)
  *   - Rust candidate service (examples/orders-rust, Dockerized per scenario)
  *   - @driftguard/proxy (non-blocking shadow proxy + admin API)
+ *   - @driftguard/collector (LISTEN/NOTIFY mutation collector for scenario 4)
  *   - @driftguard/control-plane (NestJS ingestion + gate FSM)
  *   - @driftguard/console (Next.js production BFF + UI)
  *
@@ -17,7 +18,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -26,8 +27,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import { AUTH_HEADERS, REDACTION_VERSION, computeHmacSignature } from "@driftguard/contracts";
-import { computeRowFingerprint } from "@driftguard/emitter";
+import { createCollector, loadCollectorConfig } from "@driftguard/collector";
 import { createProxy } from "@driftguard/proxy";
 import { createControlPlaneApp } from "@driftguard/control-plane";
 import pg from "pg";
@@ -35,6 +35,19 @@ import pg from "pg";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SCHEMA_SQL_PATH = path.join(REPO_ROOT, "db", "migrations", "0001_initial_schema.sql");
+const SCHEMA_0002_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db",
+  "migrations",
+  "0002_mutation_event_idempotency.sql",
+);
+const SCHEMA_0003_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db",
+  "migrations",
+  "0003_gate_p99_breached_column.sql",
+);
+const TRIGGER_HOOK_SQL_PATH = path.join(REPO_ROOT, "db", "hooks", "row_fingerprint_emitter.sql");
 const PYTHON_SERVER_PATH = path.join(REPO_ROOT, "examples", "orders-python", "server.py");
 const RUST_DOCKER_DIR = path.join(REPO_ROOT, "examples", "orders-rust");
 const CONSOLE_DIR = path.join(REPO_ROOT, "apps", "console");
@@ -168,12 +181,16 @@ function detectPythonBinary() {
 function checkPrerequisites() {
   const requiredPaths = [
     SCHEMA_SQL_PATH,
+    SCHEMA_0002_SQL_PATH,
+    SCHEMA_0003_SQL_PATH,
+    TRIGGER_HOOK_SQL_PATH,
     PYTHON_SERVER_PATH,
     path.join(RUST_DOCKER_DIR, "Dockerfile"),
     path.join(REPO_ROOT, "packages", "contracts", "dist", "index.js"),
     path.join(REPO_ROOT, "packages", "emitter", "dist", "index.js"),
     path.join(REPO_ROOT, "packages", "diff", "dist", "index.js"),
     path.join(REPO_ROOT, "packages", "proxy", "dist", "index.js"),
+    path.join(REPO_ROOT, "packages", "collector", "dist", "index.js"),
     path.join(REPO_ROOT, "apps", "control-plane", "dist", "index.js"),
     path.join(CONSOLE_DIR, ".next"),
     NEXT_BIN_PATH,
@@ -511,6 +528,154 @@ async function startPostgresContainer(pgSuperPass) {
   }
 }
 
+async function startAppPostgresContainer(label, pgPass, dbName) {
+  const port = await getFreeLoopbackPort();
+  const containerName = `driftguard-demo-app-${label}-${shortHex()}`;
+  const args = [
+    "run",
+    "-d",
+    "--rm",
+    "--name",
+    containerName,
+    "-p",
+    `127.0.0.1:${port}:5432`,
+    "--security-opt=no-new-privileges:true",
+    "--memory=256m",
+    "--cpus=1",
+    "--pids-limit=128",
+    "-e",
+    "POSTGRES_PASSWORD",
+    "-e",
+    "POSTGRES_DB",
+    PG_IMAGE,
+  ];
+  createdContainers.add(containerName);
+  try {
+    runExecFile("docker", args, {
+      env: {
+        ...process.env,
+        POSTGRES_PASSWORD: pgPass,
+        POSTGRES_DB: dbName,
+      },
+    });
+    const url = registerSecret(
+      `postgresql://${PG_SUPER_USER}:${pgPass}@127.0.0.1:${port}/${dbName}`,
+    );
+    await waitForPostgresReady(url, 30_000);
+    return {
+      containerName,
+      port,
+      url,
+      stop: () => removeContainer(containerName),
+    };
+  } catch (err) {
+    removeContainer(containerName);
+    throw err;
+  }
+}
+
+async function setupAppOrdersDatabase(containerName, pgPass, dbName) {
+  const triggerHookSql = await readFile(TRIGGER_HOOK_SQL_PATH, "utf8");
+  const ordersTableSql = [
+    "CREATE TABLE public.orders (",
+    "  order_id TEXT PRIMARY KEY,",
+    "  sku TEXT NOT NULL,",
+    "  quantity INT NOT NULL,",
+    "  total_cents INT NOT NULL,",
+    "  status TEXT NOT NULL",
+    ");",
+    "CREATE TRIGGER trg_orders_driftguard_fingerprint",
+    "  AFTER INSERT OR UPDATE OR DELETE ON public.orders",
+    "  FOR EACH ROW",
+    "  EXECUTE FUNCTION driftguard_emit_row_fingerprint('order_id','sku','quantity','total_cents','status');",
+  ].join("\n");
+
+  runExecFile(
+    "docker",
+    [
+      "exec",
+      "-i",
+      "-e",
+      "PGPASSWORD",
+      containerName,
+      "psql",
+      "-U",
+      PG_SUPER_USER,
+      "-d",
+      dbName,
+      "-v",
+      "ON_ERROR_STOP=1",
+    ],
+    {
+      input: `${triggerHookSql}\n${ordersTableSql}\n`,
+      env: {
+        ...process.env,
+        PGPASSWORD: pgPass,
+      },
+    },
+  );
+}
+
+async function emitOrderInsert(
+  connectionString,
+  { orderId, sku, quantity, totalCents, status, traceKey, runtimeSide },
+) {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)", [
+      traceKey,
+    ]);
+    await client.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", [
+      runtimeSide,
+    ]);
+    await client.query(
+      "INSERT INTO public.orders (order_id, sku, quantity, total_cents, status) VALUES ($1, $2, $3, $4, $5)",
+      [orderId, sku, quantity, totalCents, status],
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    await client.end();
+  }
+}
+
+async function waitForPersistedMutations(
+  connectionString,
+  migrationId,
+  traceKey,
+  minCount,
+  timeoutMs = 15_000,
+) {
+  const deadline = Date.now() + timeoutMs;
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    while (Date.now() < deadline) {
+      const res = await client.query(
+        `SELECT id, trace_id, trace_key, runtime_side, table_name, operation,
+                row_fingerprint, event_key, drift_against_baseline
+         FROM db_mutation_events
+         WHERE migration_id = $1 AND trace_key = $2
+         ORDER BY runtime_side ASC`,
+        [migrationId, traceKey],
+      );
+      if (res.rows.length >= minCount) {
+        return res.rows;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } finally {
+    await client.end();
+  }
+  throw new Error(
+    `Timed out waiting for >= ${minCount} persisted db_mutation_events for migration ${migrationId}`,
+  );
+}
+
 async function bootstrapDatabase(pgContainerName, pgSuperPass, writerPass) {
   assert.match(
     writerPass,
@@ -519,30 +684,34 @@ async function bootstrapDatabase(pgContainerName, pgSuperPass, writerPass) {
   );
 
   const schemaSql = await readFile(SCHEMA_SQL_PATH, "utf8");
-  runExecFile(
-    "docker",
-    [
-      "exec",
-      "-i",
-      "-e",
-      "PGPASSWORD",
-      pgContainerName,
-      "psql",
-      "-U",
-      PG_SUPER_USER,
-      "-d",
-      PG_DB_NAME,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    {
-      input: schemaSql,
-      env: {
-        ...process.env,
-        PGPASSWORD: pgSuperPass,
+  const schema0002Sql = await readFile(SCHEMA_0002_SQL_PATH, "utf8");
+  const schema0003Sql = await readFile(SCHEMA_0003_SQL_PATH, "utf8");
+  for (const sql of [schemaSql, schema0002Sql, schema0003Sql]) {
+    runExecFile(
+      "docker",
+      [
+        "exec",
+        "-i",
+        "-e",
+        "PGPASSWORD",
+        pgContainerName,
+        "psql",
+        "-U",
+        PG_SUPER_USER,
+        "-d",
+        PG_DB_NAME,
+        "-v",
+        "ON_ERROR_STOP=1",
+      ],
+      {
+        input: sql,
+        env: {
+          ...process.env,
+          PGPASSWORD: pgSuperPass,
+        },
       },
-    },
-  );
+    );
+  }
 
   const roleSql = [
     `CREATE ROLE ${WRITER_ROLE} NOINHERIT LOGIN PASSWORD '${writerPass}';`,
@@ -705,29 +874,6 @@ async function getProxyPolicy(adminPort, adminToken) {
     },
   });
   assert.equal(res.status, 200, `Proxy GET /policy failed with status ${res.status}`);
-  return res.json;
-}
-
-async function ingestSignedBatch(cpPort, keyId, secret, payload) {
-  const bodyBytes = Buffer.from(JSON.stringify(payload), "utf8");
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = computeHmacSignature(secret, timestamp, keyId, bodyBytes);
-  const res = await httpRequest(
-    {
-      port: cpPort,
-      path: "/v1/ingest/correlation",
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "content-length": String(bodyBytes.byteLength),
-        [AUTH_HEADERS.KEY_ID]: keyId,
-        [AUTH_HEADERS.TIMESTAMP]: timestamp,
-        [AUTH_HEADERS.SIGNATURE]: signature,
-      },
-    },
-    bodyBytes,
-  );
-  assert.equal(res.status, 202, `Signed ingestion failed with status ${res.status}`);
   return res.json;
 }
 
@@ -1054,7 +1200,6 @@ async function main() {
   const bearerToken = generateSecretHex();
   const bearerTokenHash = sha256Hex(bearerToken);
   const proxyAdminToken = generateSecretHex();
-  const emitterHmacSecret = generateSecretHex();
 
   const hmacSecretsByScenario = {};
   for (const key of Object.keys(SCENARIO_MIGRATIONS)) {
@@ -1253,164 +1398,236 @@ async function main() {
     },
   });
 
-  // Scenario 4: db_row_mismatch (5 HTTP requests < min_sample_size=20 + correlated DB drift)
+  // Scenario 4: db_row_mismatch (5 HTTP requests < min_sample_size=20 + real PG trigger/collector DB drift)
   logInfo("Running scenario 4/5: db_row_mismatch...");
-  scenarios.db_row_mismatch = await runScenarioWithStack({
-    scenarioKey: "db_row_mismatch",
-    faultMode: "db_row_mismatch",
-    pythonPort,
-    writerUrl,
-    hmacKeys,
-    hmacSecret: hmacSecretsByScenario.db_row_mismatch,
-    bearerToken,
-    bearerTokenHash,
-    proxyAdminToken,
-    execute: async ({ migration, proxy, proxyInfo, cp }) => {
-      const traffic = await sendMixedTraffic(proxyInfo.proxyPort, "dbdrift", 5, 0);
-      assert.equal(traffic.baselineErrors, 0, "db_row_mismatch must have 0 baseline errors");
+  const baselineAppPass = generateSecretHex();
+  const candidateAppPass = generateSecretHex();
+  const baselineAppDbName = "orders_baseline";
+  const candidateAppDbName = "orders_candidate";
+  let baselineAppDb = null;
+  let candidateAppDb = null;
+  try {
+    baselineAppDb = await startAppPostgresContainer("baseline", baselineAppPass, baselineAppDbName);
+    candidateAppDb = await startAppPostgresContainer(
+      "candidate",
+      candidateAppPass,
+      candidateAppDbName,
+    );
+    await setupAppOrdersDatabase(baselineAppDb.containerName, baselineAppPass, baselineAppDbName);
+    await setupAppOrdersDatabase(
+      candidateAppDb.containerName,
+      candidateAppPass,
+      candidateAppDbName,
+    );
 
-      const metrics = await waitForProxySinkFlush(proxy, traffic.totalRequests);
-      const httpTraces = await waitForPersistedTraces(
-        cp.port,
-        migration.id,
-        bearerToken,
-        traffic.totalRequests,
-      );
-      assert.ok(
-        httpTraces.every((trace) => trace.parity_status === "match"),
-        "db_row_mismatch HTTP traces must show 100% HTTP parity",
-      );
-
-      const sampleOrder = {
-        order_id: "ord-dbdrift-corr-01",
-        sku: "SKU-412",
-        quantity: 2,
-        total_cents: 19998,
-        status: "confirmed",
-      };
-      const divergentCandidateOrder = {
-        ...sampleOrder,
-        total_cents: 19900,
-      };
-      const fingerprintCols = ["order_id", "sku", "quantity", "total_cents", "status"];
-      const baselineFp = computeRowFingerprint(sampleOrder, {
-        includeColumns: fingerprintCols,
-        hmacSecret: emitterHmacSecret,
-      });
-      const candidateFp = computeRowFingerprint(divergentCandidateOrder, {
-        includeColumns: fingerprintCols,
-        hmacSecret: emitterHmacSecret,
-      });
-      assert.notEqual(
-        baselineFp.rowFingerprint,
-        candidateFp.rowFingerprint,
-        "Divergent candidate row must produce a distinct fingerprint",
-      );
-
-      const orderBody = {
-        orderId: sampleOrder.order_id,
-        sku: sampleOrder.sku,
-        quantity: sampleOrder.quantity,
-        total: 199.98,
-        currency: "USD",
-        status: sampleOrder.status,
-        createdAt: "2026-01-01T00:00:00Z",
-      };
-      const corrTraceKey = `dbdrift-corr-${randomUUID()}`;
-      await ingestSignedBatch(
-        cp.port,
-        "demo-hmac-db_row_mismatch",
-        hmacSecretsByScenario.db_row_mismatch,
-        {
+    scenarios.db_row_mismatch = await runScenarioWithStack({
+      scenarioKey: "db_row_mismatch",
+      faultMode: "db_row_mismatch",
+      pythonPort,
+      writerUrl,
+      hmacKeys,
+      hmacSecret: hmacSecretsByScenario.db_row_mismatch,
+      bearerToken,
+      bearerTokenHash,
+      proxyAdminToken,
+      execute: async ({ migration, proxy, proxyInfo, cp }) => {
+        const collectorConfig = loadCollectorConfig({
+          baselineDatabaseUrl: baselineAppDb.url,
+          candidateDatabaseUrl: candidateAppDb.url,
+          ingestUrl: `${cp.url}/v1/ingest/correlation`,
           migrationId: migration.id,
-          batchId: `demo-dbdrift-${randomUUID()}`,
-          traces: [
-            {
-              traceKey: corrTraceKey,
-              routePattern: "/v1/orders/:id",
-              httpMethod: "GET",
-              mode: "shadow",
-              sideEffectMode: "isolated",
-              capturedAt: new Date().toISOString(),
-              baseline: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
-              candidate: { status: 200, latencyMs: 4, body: orderBody, bodyTruncated: false },
-              capturedHeaders: null,
-              redactionApplied: true,
-              redactionVersion: REDACTION_VERSION,
-              redactedFieldCount: 0,
-              dbMutations: [
-                {
-                  runtimeSide: "baseline",
-                  tableName: "orders",
-                  operation: "INSERT",
-                  rowFingerprint: baselineFp.rowFingerprint,
-                  lagMs: 2,
-                  driftAgainstBaseline: false,
-                },
-                {
-                  runtimeSide: "candidate",
-                  tableName: "orders",
-                  operation: "INSERT",
-                  rowFingerprint: candidateFp.rowFingerprint,
-                  lagMs: 3,
-                  driftAgainstBaseline: true,
-                },
-              ],
+          hmacKeyId: "demo-hmac-db_row_mismatch",
+          hmacSecret: hmacSecretsByScenario.db_row_mismatch,
+          correlatorTtlMs: 500,
+          flushIntervalMs: 50,
+        });
+        const collector = createCollector(collectorConfig);
+        try {
+          await collector.start();
+          const startMetrics = collector.getMetrics();
+          assert.equal(
+            startMetrics.baselineConnected,
+            true,
+            "collector must connect to baseline app DB",
+          );
+          assert.equal(
+            startMetrics.candidateConnected,
+            true,
+            "collector must connect to candidate app DB",
+          );
+
+          const traffic = await sendMixedTraffic(proxyInfo.proxyPort, "dbdrift", 5, 0);
+          assert.equal(traffic.baselineErrors, 0, "db_row_mismatch must have 0 baseline errors");
+
+          const metrics = await waitForProxySinkFlush(proxy, traffic.totalRequests);
+          const httpTraces = await waitForPersistedTraces(
+            cp.port,
+            migration.id,
+            bearerToken,
+            traffic.totalRequests,
+          );
+          assert.ok(
+            httpTraces.every((trace) => trace.parity_status === "match"),
+            "db_row_mismatch HTTP traces must show 100% HTTP parity",
+          );
+
+          const corrTrace = httpTraces[0];
+          const corrTraceKey = corrTrace.trace_key;
+          const corrOrder = {
+            orderId: "ord-dbdrift-corr-01",
+            sku: "SKU-412",
+            quantity: 2,
+            status: "confirmed",
+          };
+          await emitOrderInsert(baselineAppDb.url, {
+            ...corrOrder,
+            totalCents: 19998,
+            traceKey: corrTraceKey,
+            runtimeSide: "baseline",
+          });
+          await emitOrderInsert(candidateAppDb.url, {
+            ...corrOrder,
+            totalCents: 19999,
+            traceKey: corrTraceKey,
+            runtimeSide: "candidate",
+          });
+
+          const mutationRows = await waitForPersistedMutations(
+            pgContainer.superUrl,
+            migration.id,
+            corrTraceKey,
+            2,
+          );
+          assert.equal(mutationRows.length, 2, "Expected baseline and candidate mutation rows");
+
+          const baselineRow = mutationRows.find((row) => row.runtime_side === "baseline");
+          const candidateRow = mutationRows.find((row) => row.runtime_side === "candidate");
+          assert.ok(baselineRow, "Expected persisted baseline mutation row");
+          assert.ok(candidateRow, "Expected persisted candidate mutation row");
+          assert.equal(baselineRow.table_name, "public.orders");
+          assert.equal(candidateRow.table_name, "public.orders");
+          assert.equal(baselineRow.operation, "INSERT");
+          assert.equal(candidateRow.operation, "INSERT");
+          assert.equal(baselineRow.trace_id, corrTrace.id);
+          assert.equal(candidateRow.trace_id, corrTrace.id);
+          assert.match(baselineRow.event_key, /^sha256:[0-9a-f]{64}$/);
+          assert.match(candidateRow.event_key, /^sha256:[0-9a-f]{64}$/);
+          assert.notEqual(
+            baselineRow.row_fingerprint,
+            candidateRow.row_fingerprint,
+            "Divergent candidate row must produce a distinct trigger fingerprint",
+          );
+          assert.equal(
+            baselineRow.drift_against_baseline,
+            false,
+            "Baseline mutation row must not be flagged as drift",
+          );
+          assert.equal(
+            candidateRow.drift_against_baseline,
+            true,
+            "Divergent candidate mutation row must be flagged as drift by collector",
+          );
+
+          const gate = await evaluateGate(cp.port, migration.id, bearerToken);
+          const policyAfter = await getProxyPolicy(proxyInfo.adminPort, proxyAdminToken);
+
+          assert.equal(
+            gate.evaluation.decision,
+            "ROLLBACK",
+            "db_row_mismatch must trigger immediate ROLLBACK",
+          );
+          assert.equal(
+            gate.evaluation.sample_count,
+            traffic.totalRequests,
+            "db_row_mismatch sample_count must match HTTP requests sent",
+          );
+          assert.ok(
+            gate.evaluation.sample_count < DEFAULT_POLICY.minSampleSize,
+            "db_row_mismatch sample_count must remain < min_sample_size",
+          );
+          assert.equal(
+            gate.evaluation.db_drift_count,
+            1,
+            "db_row_mismatch db_drift_count must equal 1",
+          );
+          assert.equal(
+            Number(gate.evaluation.parity_rate),
+            1,
+            "db_row_mismatch HTTP parity_rate must equal 1",
+          );
+          assert.equal(
+            gate.migrationStatus,
+            "rolled_back",
+            "db_row_mismatch migrationStatus must be rolled_back",
+          );
+          assert.equal(
+            gate.webhookStatus,
+            "succeeded",
+            "db_row_mismatch webhookStatus must be succeeded",
+          );
+          assert.equal(
+            policyAfter.shadowPercent,
+            0,
+            "db_row_mismatch must set proxy shadowPercent=0",
+          );
+          assert.equal(
+            policyAfter.canaryPercent,
+            0,
+            "db_row_mismatch must set proxy canaryPercent=0",
+          );
+
+          const collectorMetrics = collector.getMetrics();
+          assert.equal(
+            collectorMetrics.sink.exportErrors,
+            0,
+            "collector must report zero export errors",
+          );
+
+          return {
+            faultMode: "db_row_mismatch",
+            detectionPath: "pg_trigger_listen_notify_collector",
+            requestsSent: traffic.totalRequests,
+            httpRequestsSent: traffic.totalRequests,
+            correlatedDbMutationEvents: mutationRows.length,
+            sinkFlushed: metrics.sink.flushed,
+            sinkDropped: metrics.sink.dropped,
+            minSampleSizePolicy: DEFAULT_POLICY.minSampleSize,
+            evaluatedSampleCount: gate.evaluation.sample_count,
+            httpParityRate: Number(gate.evaluation.parity_rate),
+            baselineErrors: traffic.baselineErrors,
+            fingerprintAlgorithm: "pg-sha256-canonical-json",
+            baselineCandidateFingerprintsMatch:
+              baselineRow.row_fingerprint === candidateRow.row_fingerprint,
+            collectorMetrics: {
+              received: collectorMetrics.received,
+              droppedQueueFull: collectorMetrics.droppedQueueFull,
+              droppedInvalidPayload: collectorMetrics.droppedInvalidPayload,
+              runtimeSideSpoofRejected: collectorMetrics.runtimeSideSpoofRejected,
+              exportedEvents: collectorMetrics.sink.exportedEvents,
+              exportErrors: collectorMetrics.sink.exportErrors,
             },
-          ],
-        },
-      );
-
-      const gate = await evaluateGate(cp.port, migration.id, bearerToken);
-      const policyAfter = await getProxyPolicy(proxyInfo.adminPort, proxyAdminToken);
-
-      assert.equal(
-        gate.evaluation.decision,
-        "ROLLBACK",
-        "db_row_mismatch must trigger immediate ROLLBACK",
-      );
-      assert.ok(
-        gate.evaluation.sample_count < DEFAULT_POLICY.minSampleSize,
-        "db_row_mismatch sample_count must remain < min_sample_size",
-      );
-      assert.ok(gate.evaluation.db_drift_count >= 1, "db_row_mismatch db_drift_count must be >= 1");
-      assert.equal(
-        gate.migrationStatus,
-        "rolled_back",
-        "db_row_mismatch migrationStatus must be rolled_back",
-      );
-      assert.equal(
-        gate.webhookStatus,
-        "succeeded",
-        "db_row_mismatch webhookStatus must be succeeded",
-      );
-      assert.equal(policyAfter.shadowPercent, 0, "db_row_mismatch must set proxy shadowPercent=0");
-
-      return {
-        faultMode: "db_row_mismatch",
-        requestsSent: traffic.totalRequests,
-        httpRequestsSent: traffic.totalRequests,
-        correlatedDbMutationTraces: 1,
-        sinkFlushed: metrics.sink.flushed,
-        sinkDropped: metrics.sink.dropped,
-        minSampleSizePolicy: DEFAULT_POLICY.minSampleSize,
-        evaluatedSampleCount: gate.evaluation.sample_count,
-        httpParityRate: Number(gate.evaluation.parity_rate),
-        baselineErrors: traffic.baselineErrors,
-        fingerprintAlgorithm: baselineFp.algorithm,
-        baselineCandidateFingerprintsMatch:
-          baselineFp.rowFingerprint === candidateFp.rowFingerprint,
-        dbDriftCount: gate.evaluation.db_drift_count,
-        gateDecision: gate.evaluation.decision,
-        migrationStatus: gate.migrationStatus,
-        webhookStatus: gate.webhookStatus,
-        proxyPolicyAfterRollback: {
-          shadowPercent: policyAfter.shadowPercent,
-          canaryPercent: policyAfter.canaryPercent,
-        },
-      };
-    },
-  });
+            dbDriftCount: gate.evaluation.db_drift_count,
+            gateDecision: gate.evaluation.decision,
+            migrationStatus: gate.migrationStatus,
+            webhookStatus: gate.webhookStatus,
+            proxyPolicyAfterRollback: {
+              shadowPercent: policyAfter.shadowPercent,
+              canaryPercent: policyAfter.canaryPercent,
+            },
+          };
+        } finally {
+          await collector.stop();
+        }
+      },
+    });
+  } finally {
+    if (candidateAppDb !== null) {
+      candidateAppDb.stop();
+    }
+    if (baselineAppDb !== null) {
+      baselineAppDb.stop();
+    }
+  }
 
   // Scenario 5: candidate_hang (ORDERS_HANG_MS=2000, candidateTimeoutMs=200, 30 requests)
   logInfo("Running scenario 5/5: candidate_hang...");

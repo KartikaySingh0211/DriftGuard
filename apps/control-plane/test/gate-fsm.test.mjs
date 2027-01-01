@@ -248,6 +248,7 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     // Window 2: consecutive spike -> HOLD
     const w2 = evaluateGateWindow(spiky, policy, {
       decision: w1.decision,
+      p99Breached: w1.p99Breached,
       p99Ratio: w1.p99Ratio,
       reason: w1.reason,
     });
@@ -258,6 +259,7 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     // Window 3: clean recovery window -> PASS and clears breach marker
     const w3 = evaluateGateWindow(clean, policy, {
       decision: w2.decision,
+      p99Breached: w2.p99Breached,
       p99Ratio: w2.p99Ratio,
       reason: w2.reason,
     });
@@ -269,12 +271,50 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     // Window 4: new spike after clean recovery -> PASS (p99_spike_watch), NOT HOLD
     const w4 = evaluateGateWindow(spiky, policy, {
       decision: w3.decision,
+      p99Breached: w3.p99Breached,
       p99Ratio: w3.p99Ratio,
       reason: w3.reason,
     });
     assert.equal(w4.decision, "PASS");
     assert.equal(w4.p99Breached, true);
     assert.ok(w4.reason.includes(P99_SPIKE_WATCH_MARKER));
+
+    // Adversarial reason string containing p99_spike_watch with p99Breached: false MUST NOT trigger HOLD
+    const spoofedReasonEval = evaluateGateWindow(spiky, policy, {
+      decision: "PASS",
+      p99Breached: false,
+      p99Ratio: "9.999",
+      reason: `${P99_SPIKE_WATCH_MARKER}: ${P99_BREACH_REASON_MARKER}`,
+    });
+    assert.equal(spoofedReasonEval.decision, "PASS");
+    assert.equal(spoofedReasonEval.p99Breached, true);
+    assert.ok(spoofedReasonEval.reason.includes(P99_SPIKE_WATCH_MARKER));
+
+    // Clean reason string with p99Breached: true MUST trigger 2nd-window HOLD
+    const explicitBoolEval = evaluateGateWindow(spiky, policy, {
+      decision: "PASS",
+      p99Breached: true,
+      p99Ratio: null,
+      reason: "custom clean reason",
+    });
+    assert.equal(explicitBoolEval.decision, "HOLD");
+    assert.equal(explicitBoolEval.p99Breached, true);
+    assert.match(explicitBoolEval.reason, /2 consecutive windows/);
+
+    // insufficient_samples window with high p99 ratio MUST set p99Breached: false
+    const lowSampleSpiky = evaluateGateWindow(
+      healthyMetrics({
+        sampleCount: 5,
+        matchCount: 5,
+        baselineP99Ms: 10,
+        candidateP99Ms: 50,
+      }),
+      policy,
+      null,
+    );
+    assert.equal(lowSampleSpiky.decision, "HOLD");
+    assert.match(lowSampleSpiky.reason, /^insufficient_samples:/);
+    assert.equal(lowSampleSpiky.p99Breached, false);
   });
 
   it("handles baselineP99Ms=0, extreme ratios > 99999.999, and NaN/Infinity without NaN/Infinity output", () => {
@@ -297,6 +337,7 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
       policy,
       {
         decision: zeroBasePosCand1.decision,
+        p99Breached: zeroBasePosCand1.p99Breached,
         p99Ratio: zeroBasePosCand1.p99Ratio,
         reason: zeroBasePosCand1.reason,
       },
@@ -348,30 +389,42 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     assert.equal(nasty.decision, "ROLLBACK");
     assertNoNaNOrInfinity(nasty);
 
-    // didPreviousEvaluationBreachP99 checks numeric fallback too
-    assert.equal(didPreviousEvaluationBreachP99(null, 1.5), false);
+    // didPreviousEvaluationBreachP99 relies strictly on explicit p99Breached boolean
+    assert.equal(didPreviousEvaluationBreachP99(null), false);
+    assert.equal(didPreviousEvaluationBreachP99(undefined), false);
     assert.equal(
-      didPreviousEvaluationBreachP99({ decision: "PASS", p99Ratio: "1.600", reason: "other" }, 1.5),
+      didPreviousEvaluationBreachP99({
+        decision: "PASS",
+        p99Breached: true,
+        p99Ratio: null,
+        reason: "clean",
+      }),
       true,
     );
     assert.equal(
-      didPreviousEvaluationBreachP99({ decision: "PASS", p99Ratio: "1.500", reason: "clean" }, 1.5),
+      didPreviousEvaluationBreachP99({
+        decision: "PASS",
+        p99Breached: false,
+        p99Ratio: "9.999",
+        reason: `${P99_SPIKE_WATCH_MARKER}: ${P99_BREACH_REASON_MARKER}`,
+      }),
       false,
     );
     assert.equal(
-      didPreviousEvaluationBreachP99({ decision: "PASS", p99Ratio: null, reason: "clean" }, 1.5),
+      didPreviousEvaluationBreachP99({
+        decision: "PASS",
+        p99Ratio: "1.600",
+        reason: `${P99_SPIKE_WATCH_MARKER}: ${P99_BREACH_REASON_MARKER}`,
+      }),
       false,
     );
-    // Regression: insufficient_samples window must NOT trigger p99 hysteresis even with p99Ratio > maxP99Ratio
     assert.equal(
-      didPreviousEvaluationBreachP99(
-        {
-          decision: "HOLD",
-          p99Ratio: "3.500",
-          reason: "insufficient_samples: sample_count (2) < min_sample_size (50); p99_ratio=3.500",
-        },
-        1.5,
-      ),
+      didPreviousEvaluationBreachP99({
+        decision: "HOLD",
+        p99Breached: false,
+        p99Ratio: "3.500",
+        reason: "insufficient_samples: sample_count (2) < min_sample_size (50); p99_ratio=3.500",
+      }),
       false,
     );
   });
@@ -625,43 +678,50 @@ describe("gate-worker.service.ts — disabled default, single-flight non-overlap
       logger,
     );
 
-    worker.onModuleInit();
-    await startedPromise;
+    const keepAlive = setTimeout(() => {}, 5_000);
+    try {
+      worker.onModuleInit();
+      await startedPromise;
 
-    // Fire overlapping ticks while MIGRATION_A is still running.
-    const overlapA = worker.runTick();
-    const overlapB = worker.runTick();
-    await new Promise((r) => setTimeout(r, 50));
+      // Fire overlapping ticks while MIGRATION_A is still running.
+      const overlapA = worker.runTick();
+      const overlapB = worker.runTick();
+      await new Promise((r) => setTimeout(r, 50));
 
-    // Still only 1 evaluation active despite interval ticks + manual calls.
-    assert.equal(maxInFlight, 1);
-    assert.equal(inFlight, 1);
-    assert.deepEqual(evaluated, [MIGRATION_A]);
+      // Still only 1 evaluation active despite interval ticks + manual calls.
+      assert.equal(maxInFlight, 1);
+      assert.equal(inFlight, 1);
+      assert.deepEqual(evaluated, [MIGRATION_A]);
 
-    // Trigger shutdown while tick is in flight; destroy must wait for drain.
-    let destroyDone = false;
-    const destroyPromise = worker.onModuleDestroy().then(() => {
-      destroyDone = true;
-    });
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(destroyDone, false);
+      // Trigger shutdown while tick is in flight; destroy must wait for drain.
+      let destroyDone = false;
+      const destroyPromise = worker.onModuleDestroy().then(() => {
+        destroyDone = true;
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(destroyDone, false);
 
-    // Release first evaluation -> worker finishes cleanly, stops before next migration or future ticks.
-    releaseFirstEval();
-    await Promise.all([overlapA, overlapB, destroyPromise]);
-    assert.equal(destroyDone, true);
-    assert.equal(inFlight, 0);
-    assert.equal(
-      logs.some((l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A),
-      true,
-    );
+      // Release first evaluation -> worker finishes cleanly, stops before next migration or future ticks.
+      releaseFirstEval();
+      await Promise.all([overlapA, overlapB, destroyPromise]);
+      assert.equal(destroyDone, true);
+      assert.equal(inFlight, 0);
+      assert.equal(
+        logs.some(
+          (l) => l.event === "gate_worker_migration_failed" && l.migrationId === MIGRATION_A,
+        ),
+        true,
+      );
 
-    const countAfterDestroy = evaluated.length;
-    await new Promise((r) => setTimeout(r, 60));
-    assert.equal(evaluated.length, countAfterDestroy);
-    const startedLog = logs.find((l) => l.event === "gate_worker_started");
-    assert.ok(startedLog);
-    assert.equal(startedLog.intervalMs, 20);
+      const countAfterDestroy = evaluated.length;
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(evaluated.length, countAfterDestroy);
+      const startedLog = logs.find((l) => l.event === "gate_worker_started");
+      assert.ok(startedLog);
+      assert.equal(startedLog.intervalMs, 20);
+    } finally {
+      clearTimeout(keepAlive);
+    }
   });
 
   it("emits gate_worker_shutdown_timeout warn when in-flight tick outlasts shutdownWaitMs", async () => {
@@ -689,10 +749,15 @@ describe("gate-worker.service.ts — disabled default, single-flight non-overlap
       logger,
     );
 
-    worker.onModuleInit();
-    await startedPromise;
-    await worker.onModuleDestroy();
-    releaseTick();
+    const keepAlive = setTimeout(() => {}, 5_000);
+    try {
+      worker.onModuleInit();
+      await startedPromise;
+      await worker.onModuleDestroy();
+      releaseTick();
+    } finally {
+      clearTimeout(keepAlive);
+    }
 
     const startedLog = logs.find((l) => l.event === "gate_worker_started");
     assert.ok(startedLog);

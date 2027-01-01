@@ -16,6 +16,7 @@ import { MAX_INT4 } from "@driftguard/contracts";
 import {
   EmitterConfigError,
   type CorrelatedMutationEvent,
+  type CorrelationStatus,
   type CorrelatorConfig,
   type CorrelatorIngestResult,
   type CorrelatorSnapshot,
@@ -51,6 +52,7 @@ function toCorrelatedEvent(
   item: StoredMutation,
   lagMs: number,
   driftAgainstBaseline: boolean,
+  correlationStatus: CorrelationStatus,
 ): CorrelatedMutationEvent {
   return Object.freeze({
     migrationId: item.migrationId,
@@ -62,7 +64,21 @@ function toCorrelatedEvent(
     lagMs: clampLagMs(lagMs),
     driftAgainstBaseline,
     occurredAt: item.occurredAt,
+    correlationStatus,
   });
+}
+
+function compareStoredMutations(a: StoredMutation, b: StoredMutation): number {
+  if (a.rowFingerprint !== b.rowFingerprint) {
+    return a.rowFingerprint < b.rowFingerprint ? -1 : 1;
+  }
+  if (a.occurredMs !== b.occurredMs) {
+    return a.occurredMs - b.occurredMs;
+  }
+  if (a.occurredAt !== b.occurredAt) {
+    return a.occurredAt < b.occurredAt ? -1 : 1;
+  }
+  return 0;
 }
 
 function validateMutationRecord(raw: unknown): StoredMutation | null {
@@ -119,19 +135,48 @@ export class DbMutationCorrelator {
   }
 
   private drainBucketUnmatched(bucket: CorrelationBucket, out: CorrelatedMutationEvent[]): number {
+    const baselines = [...bucket.baselines].sort(compareStoredMutations);
+    const candidates = [...bucket.candidates].sort(compareStoredMutations);
+    const pairedLen = Math.min(baselines.length, candidates.length);
     let drained = 0;
-    for (const item of bucket.baselines) {
+
+    // Deterministically pair leftover two-sided rows (guaranteed different rowFingerprints
+    // because exact matches are paired immediately on arrival) as verified mismatches.
+    for (let i = 0; i < pairedLen; i += 1) {
+      const baseline = baselines[i];
+      const candidate = candidates[i];
+      if (baseline === undefined || candidate === undefined) {
+        continue;
+      }
+      const lagMs = clampLagMs(candidate.occurredMs - baseline.occurredMs);
+      this.correlatedDrift += 1;
+      out.push(toCorrelatedEvent(baseline, 0, false, "mismatch"));
+      out.push(toCorrelatedEvent(candidate, lagMs, true, "mismatch"));
+      drained += 2;
+    }
+
+    for (let i = pairedLen; i < baselines.length; i += 1) {
+      const item = baselines[i];
+      if (item === undefined) {
+        continue;
+      }
       this.flushedUnmatched += 1;
       this.correlatedDrift += 1;
-      out.push(toCorrelatedEvent(item, 0, true));
+      out.push(toCorrelatedEvent(item, 0, true, "unmatched"));
       drained += 1;
     }
-    for (const item of bucket.candidates) {
+
+    for (let i = pairedLen; i < candidates.length; i += 1) {
+      const item = candidates[i];
+      if (item === undefined) {
+        continue;
+      }
       this.flushedUnmatched += 1;
       this.correlatedDrift += 1;
-      out.push(toCorrelatedEvent(item, 0, true));
+      out.push(toCorrelatedEvent(item, 0, true, "unmatched"));
       drained += 1;
     }
+
     bucket.baselines.length = 0;
     bucket.candidates.length = 0;
     return drained;
@@ -202,40 +247,41 @@ export class DbMutationCorrelator {
     if (bucket.pairedCount > 0 && oppositeSide.length === 0) {
       this.overflowDuplicates += 1;
       this.correlatedDrift += 1;
-      emitted.push(toCorrelatedEvent(validated, 0, true));
+      emitted.push(toCorrelatedEvent(validated, 0, true, "overflow_duplicate"));
       return { accepted: true, emitted };
     }
 
+    // Order-independent exact rowFingerprint multiset matching: search oppositeSide
+    // for an identical fingerprint instead of FIFO arrival-order shifting.
     if (oppositeSide.length > 0) {
-      const peer = oppositeSide.shift();
-      if (peer !== undefined) {
-        const baseline = validated.runtimeSide === "baseline" ? validated : peer;
-        const candidate = validated.runtimeSide === "candidate" ? validated : peer;
-        const matched = baseline.rowFingerprint === candidate.rowFingerprint;
-        const lagMs = clampLagMs(candidate.occurredMs - baseline.occurredMs);
-        bucket.pairedCount += 1;
-
-        if (matched) {
+      const matchIndex = oppositeSide.findIndex(
+        (item) => item.rowFingerprint === validated.rowFingerprint,
+      );
+      if (matchIndex !== -1) {
+        const [peer] = oppositeSide.splice(matchIndex, 1);
+        if (peer !== undefined) {
+          const baseline = validated.runtimeSide === "baseline" ? validated : peer;
+          const candidate = validated.runtimeSide === "candidate" ? validated : peer;
+          const lagMs = clampLagMs(candidate.occurredMs - baseline.occurredMs);
+          bucket.pairedCount += 1;
           this.correlatedMatched += 1;
-          emitted.push(toCorrelatedEvent(baseline, 0, false));
-          emitted.push(toCorrelatedEvent(candidate, lagMs, false));
-        } else {
-          this.correlatedDrift += 1;
-          emitted.push(toCorrelatedEvent(baseline, 0, false));
-          emitted.push(toCorrelatedEvent(candidate, lagMs, true));
+
+          emitted.push(toCorrelatedEvent(baseline, 0, false, "matched"));
+          emitted.push(toCorrelatedEvent(candidate, lagMs, false, "matched"));
+          if (bucket.baselines.length === 0 && bucket.candidates.length === 0) {
+            this.sentinelKeys.add(key);
+          }
+          return { accepted: true, emitted };
         }
-        if (bucket.baselines.length === 0 && bucket.candidates.length === 0) {
-          this.sentinelKeys.add(key);
-        }
-        return { accepted: true, emitted };
       }
     }
 
-    // No opposite-side peer yet. Never overwrite existing same-side entries.
+    // No exact fingerprint match yet. Buffer without overwriting existing entries
+    // so reordered peers arriving within TTL can still match cleanly.
     if (sameSide.length >= this.maxEventsPerKey) {
       this.overflowDuplicates += 1;
       this.correlatedDrift += 1;
-      emitted.push(toCorrelatedEvent(validated, 0, true));
+      emitted.push(toCorrelatedEvent(validated, 0, true, "overflow_duplicate"));
       return { accepted: true, emitted };
     }
 

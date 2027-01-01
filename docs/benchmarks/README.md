@@ -2,6 +2,43 @@
 
 This directory stores reproducible, sanitized benchmark outputs and methodology notes for DriftGuard.
 
+## Proxy Overhead Load Benchmark (`npm run benchmark:load`, `9,000` Measured Requests)
+
+- **Raw sanitized output:** [`proxy-load-overhead.json`](./proxy-load-overhead.json) (`schemaVersion: "1.0.0"`, `benchmark: "proxy-load-overhead"`, `scope: "single_process_loopback"`, `passed: true`, `failures: []`)
+- **Reproducible command:**
+  ```bash
+  npm run build && npm run benchmark:load
+  ```
+- **Execution window:** `2027-01-01T16:55:00.739Z` → `2027-01-01T16:55:06.102Z`
+- **Recorded environment:** Node.js `v24.4.1`, `win32` / `x64`, `cpuCount: 12`
+- **Load configuration:** `requestsPerMode: 3000`, `warmupPerMode: 300`, `concurrency: 25`, `candidateDelayMs: 0`, `responsePayloadBytes: 275`, real `@driftguard/proxy` defaults (`dropPolicy: "drop_newest"`, `candidateTimeoutMs: 250`, `maxShadowQueueSize: 1000`, `maxShadowQueueBytes: 8388608`, `maxInFlightShadow: 64`, `maxQueueWaitMs: 500`), real pre-egress redaction, and constant-time HMAC-SHA256 ingest verification.
+
+### Mode Results Summary
+
+All values below are copied verbatim from [`proxy-load-overhead.json`](./proxy-load-overhead.json) (nearest-rank latency percentiles):
+
+| Mode | Requests | Errors | Duration (ms) | RPS | min (ms) | p50 (ms) | p95 (ms) | p99 (ms) | max (ms) | RSS Start (MiB) | RSS End (MiB) | RSS Delta (MiB) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `direct_baseline` | 3000 | 0 | 566.19 | 5298.58 | 2.13 | 4.52 | 6.95 | 8.36 | 10.1 | 59.96 | 61.13 | 1.16 |
+| `proxied_baseline_only` | 3000 | 0 | 1245.58 | 2408.51 | 6.24 | 9.57 | 16.17 | 20.69 | 25.26 | 66.39 | 70.62 | 4.23 |
+| `proxied_shadow_100` | 3000 | 0 | 2742.66 | 1093.83 | 16.92 | 22.4 | 29.24 | 31.93 | 34.91 | 92.13 | 195.25 | 103.12 |
+
+### Overhead Deltas vs. `direct_baseline`
+
+| Comparison | `p50DeltaMs` | `p95DeltaMs` | `p99DeltaMs` | `p99DeltaPct` | `throughputRatio` |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `proxiedBaselineOnlyVsDirect` | `5.05` | `9.22` | `12.33` | `147.49%` | `0.455` |
+| `proxiedShadow100VsDirect` | `17.88` | `22.29` | `23.57` | `281.94%` | `0.206` |
+
+### `proxied_shadow_100` Shadow, Sink & Ingest Verification
+
+- **Clean drain:** `drainedCleanly: true` (after up to `4000` ms settle wait)
+- **Shadow queue:** `enqueued: 3000`, `started: 3000`, `completed: 3000`, `timedOut: 0`, `failed: 0`, `droppedNewest: 0`, `droppedOldest: 0`, `droppedStale: 0`, `droppedConcurrency: 0`, `skippedOversized: 0`
+- **Trace sink:** `enqueued: 3000`, `flushed: 3000`, `dropped: 0`, `exportErrors: 0`
+- **Mock ingest verifier:** `batchesReceived: 62`, `tracesReceived: 3000`, `bytesReceived: 3079012`, `totalRedactedFields: 9000`, `invalidHmacBatches: 0`, `invalidPayloadBatches: 0`, `unredactedTraces: 0`
+
+> **Single-process loopback caveat & RSS note:** All five components (load client agent, baseline HTTP server, candidate HTTP server, mock HMAC ingest server, and active `@driftguard/proxy` instance) run inside **one shared Node.js process** over loopback (`127.0.0.1`). Because they contend on a single event loop and heap, absolute latency deltas and throughput ratios overstate per-proxy overhead compared to multi-host deployments, and the `+103.12 MiB` RSS delta (`92.13 MiB` → `195.25 MiB`) reflects the combined heap/buffers of all actors plus queued shadow/ingest batches captured immediately at request completion before GC. Treat this benchmark as a **correctness, zero-drop, and relative overhead baseline** — run dedicated multi-host load tests before sizing production capacity. See [ADR-0014](../adr/0014-proxy-load-overhead-benchmark-and-docs-restructuring.md).
+
 ## Phase 4.2 End-to-End Migration Benchmark
 
 - **Raw sanitized output:** [`phase-4.2-e2e-results.json`](./phase-4.2-e2e-results.json) (`schemaVersion: "1.0.0"`, `benchmark: "phase-4.2-e2e-migration"`, `result: "PASS"`)
@@ -11,7 +48,7 @@ This directory stores reproducible, sanitized benchmark outputs and methodology 
   # or, with GNU Make:
   npm run build && make demo
   ```
-- **Execution window:** `2027-01-01T08:29:39.543Z` → `2027-01-01T08:29:57.858Z` (`18.315s` total)
+- **Execution window:** `2027-01-01T16:52:23.111Z` → `2027-01-01T16:52:45.260Z` (`22.149s` total)
 - **Recorded environment:**
   - Node.js `v24.4.1` (`win32` / `x64`)
   - Database: `postgres:16-alpine` (accessed strictly as least-privilege `driftguard_writer`)
@@ -25,11 +62,11 @@ All values below are copied verbatim from [`phase-4.2-e2e-results.json`](./phase
 
 | Scenario | `faultMode` | Reqs Sent | Base Err | Sink Flushed / Dropped | Parity Rate | Error Rate Delta | DB Drift Count | Gate Decision | Migration Status | Webhook Status | Proxy Policy After Rollback | Key Measured Details |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- | :--- | :--- |
-| `healthy_parity` | `healthy` | 25 | 0 | 25 / 0 | 1 | 0 | 0 | `PASS` | `shadow` | — | — | `shadowIsolatedWrites: 10`; baseline latency (ms): min `3.29`, p50 `4.92`, p95 `11.82`, p99 `20.81`, max `20.81` |
+| `healthy_parity` | `healthy` | 25 | 0 | 25 / 0 | 1 | 0 | 0 | `PASS` | `shadow` | — | — | `shadowIsolatedWrites: 10`; baseline latency (ms): min `3.06`, p50 `4.81`, p95 `11.66`, p99 `14.41`, max `14.41` |
 | `rounding_drift` | `rounding_drift` | 20 | 0 | 20 / 0 | 0 | 0 | 0 | `ROLLBACK` | `rolled_back` | `succeeded` | `shadowPercent: 0`, `canaryPercent: 0` | Semantic diff caught rounded totals despite HTTP `200`/`201` responses |
 | `http_500_spike` | `http_500_spike` | 20 | 0 | 20 / 0 | 0 | 1 | 0 | `ROLLBACK` | `rolled_back` | `succeeded` | `shadowPercent: 0`, `canaryPercent: 0` | 100% candidate 500s contained with `0` baseline errors |
-| `db_row_mismatch` | `db_row_mismatch` | 5 | 0 | 5 / 0 | 1 (`httpParityRate`) | — | 1 | `ROLLBACK` | `rolled_back` | `succeeded` | `shadowPercent: 0`, `canaryPercent: 0` | `httpRequestsSent: 5`, `correlatedDbMutationTraces: 1`, `evaluatedSampleCount: 6` `< minSampleSizePolicy: 20`; `fingerprintAlgorithm: "hmac-sha256"`, `baselineCandidateFingerprintsMatch: false` |
-| `candidate_hang` | `candidate_hang` | 30 | 0 | 30 / 0 | — | — | — | — | — | — | — | `candidateHangMs: 2000`, `candidateTimeoutMs: 200`, `concurrency: 5`; baseline latency (ms): min `9.99`, p50 `11.4`, p95 `13.54`, p99 `14.35`, max `14.35`; `candidateTimedOut: 30`, `candidateFailed: 0`, `shadowDroppedNewest: 0`, `shadowDroppedConcurrency: 0` |
+| `db_row_mismatch` | `db_row_mismatch` | 5 | 0 | 5 / 0 | 1 (`httpParityRate`) | — | 1 | `ROLLBACK` | `rolled_back` | `succeeded` | `shadowPercent: 0`, `canaryPercent: 0` | `detectionPath: "pg_trigger_listen_notify_collector"`, `httpRequestsSent: 5`, `correlatedDbMutationEvents: 2`, `evaluatedSampleCount: 5` `< minSampleSizePolicy: 20`; `fingerprintAlgorithm: "pg-sha256-canonical-json"`, `baselineCandidateFingerprintsMatch: false`, `collectorMetrics`: `received: 2`, `exportedEvents: 2`, `droppedQueueFull: 0`, `droppedInvalidPayload: 0`, `runtimeSideSpoofRejected: 0`, `exportErrors: 0` |
+| `candidate_hang` | `candidate_hang` | 30 | 0 | 30 / 0 | — | — | — | — | — | — | — | `candidateHangMs: 2000`, `candidateTimeoutMs: 200`, `concurrency: 5`; baseline latency (ms): min `12.05`, p50 `13.72`, p95 `23.17`, p99 `23.8`, max `23.8`; `candidateTimedOut: 30`, `candidateFailed: 0`, `shadowDroppedNewest: 0`, `shadowDroppedConcurrency: 0` |
 
 ### Live `@driftguard/console` + Control Plane + PostgreSQL 16 Verification
 
@@ -47,9 +84,9 @@ Verified in the same benchmark run against live `next start` (`NODE_ENV=producti
 
 ### Environment & Fixture Scope Notes
 
-- **Synthetic loopback workload:** All scenarios execute against synthetic order payloads with zero PII on single-host loopback (`127.0.0.1`). Latency numbers demonstrate non-blocking timeout isolation (`candidate_hang` baseline p99 `14.35` ms vs. `candidateHangMs: 2000` ms and `candidateTimeoutMs: 200` ms) — they are **not** multi-host production throughput claims.
-- **Correlated DB drift event:** In `db_row_mismatch`, the `5` HTTP requests flow live through `@driftguard/proxy` (`httpParityRate: 1`), while the single correlated DB mutation trace (`correlatedDbMutationTraces: 1`) is fingerprinted using `@driftguard/emitter`'s `computeRowFingerprint` (`hmac-sha256`) and submitted through HMAC-signed `POST /v1/ingest/correlation` rather than emitted from dual live order-service databases (the live `LISTEN/NOTIFY` collector daemon is deferred).
-- **Non-production fixtures:** [`examples/orders-python/`](../../examples/orders-python/) and [`examples/orders-rust/`](../../examples/orders-rust/) are benchmark fixtures only. See [ADR-0009](../adr/0009-e2e-migration-benchmark-and-demo-harness.md).
+- **Synthetic loopback workload:** All scenarios execute against synthetic order payloads with zero PII on single-host loopback (`127.0.0.1`). Latency numbers demonstrate non-blocking timeout isolation (`candidate_hang` baseline p99 `23.8` ms vs. `candidateHangMs: 2000` ms and `candidateTimeoutMs: 200` ms) — they are **not** multi-host production throughput claims.
+- **Real dual-DB trigger + collector DB drift path:** In `db_row_mismatch`, the `5` HTTP requests flow live through `@driftguard/proxy` (`httpParityRate: 1`), while two isolated ephemeral PostgreSQL 16 app databases (`orders_baseline`, `orders_candidate`) fire [`db/hooks/row_fingerprint_emitter.sql`](../../db/hooks/row_fingerprint_emitter.sql) triggers (`fingerprintAlgorithm: "pg-sha256-canonical-json"`) consumed live by `@driftguard/collector` (`detectionPath: "pg_trigger_listen_notify_collector"`, `correlatedDbMutationEvents: 2`, `exportedEvents: 2`, `exportErrors: 0`) and posted as HMAC-signed `orphanMutations` to `POST /v1/ingest/correlation`.
+- **Non-production fixtures:** [`examples/orders-python/`](../../examples/orders-python/) and [`examples/orders-rust/`](../../examples/orders-rust/) are benchmark fixtures only. See [ADR-0009](../adr/0009-e2e-migration-benchmark-and-demo-harness.md) and [ADR-0013](../adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md).
 
 ## Why DriftGuard vs. Alternatives
 
@@ -65,6 +102,10 @@ Verified in the same benchmark run against live `next start` (`NODE_ENV=producti
 
 ## Related Documents
 
+- [Verification Reference](../verification.md)
+- [Case Study: Migrating `POST /v1/pricing/quote` (Python → Rust)](../case-studies/orders-pricing-migration.md)
 - [ADR-0009: End-to-End Migration Benchmark and Demo Harness](../adr/0009-e2e-migration-benchmark-and-demo-harness.md)
-- [ADR-0004: Non-Blocking Shadow Proxy Architecture](../adr/0004-non-blocking-shadow-proxy-architecture.md) (see `npm run benchmark:proxy` in [`README.md`](../../README.md))
+- [ADR-0013: Explicit `p99_breached` Column, Multiset Matching & Reconnect Grace](../adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md)
+- [ADR-0014: Proxy Load-Overhead Benchmark & Docs Restructuring](../adr/0014-proxy-load-overhead-benchmark-and-docs-restructuring.md)
+- [ADR-0004: Non-Blocking Shadow Proxy Architecture](../adr/0004-non-blocking-shadow-proxy-architecture.md) (`npm run benchmark:proxy`)
 - [Runbook: Rollback & Database Drift Response](../runbooks/rollback-and-drift.md)

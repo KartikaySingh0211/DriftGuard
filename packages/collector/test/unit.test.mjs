@@ -283,9 +283,13 @@ describe("@driftguard/collector config validation", () => {
       DRIFTGUARD_HMAC_SECRET: HMAC_SECRET,
       DRIFTGUARD_COLLECTOR_CHANNELS: "driftguard_mutations, orders_events",
       DRIFTGUARD_COLLECTOR_BATCH_SIZE: "25",
+      DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS: "2500",
     });
     assert.deepEqual(fromEnv.channels, ["driftguard_mutations", "orders_events"]);
     assert.equal(fromEnv.batchSize, 25);
+    assert.equal(fromEnv.reconnectGraceMs, 2500);
+    assert.throws(() => makeBaseConfig({ reconnectGraceMs: -1 }), CollectorConfigError);
+    assert.throws(() => makeBaseConfig({ reconnectGraceMs: 60_001 }), CollectorConfigError);
   });
 });
 
@@ -665,6 +669,7 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
         correlatorTtlMs: 120,
         reconnectInitialMs: 50,
         reconnectMaxMs: 100,
+        reconnectGraceMs: 0,
         flushIntervalMs: 100,
         keepaliveIntervalMs: 60_000,
       });
@@ -828,6 +833,146 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
       } finally {
         await server.close();
       }
+    }
+  });
+
+  it("suppresses single-sided unmatched drift during reconnectGraceMs while still emitting verified two-sided mismatches, then resumes after grace expires", async () => {
+    const receivedBatches = [];
+    const logs = [];
+    const logger = new CollectorLogger((l) => logs.push(JSON.parse(l)));
+    const baselineClients = [];
+    const candidateClients = [];
+    let clockMs = 1_000_000;
+
+    const server = await startStubServer(async (req, res) => {
+      const body = await readBody(req);
+      receivedBatches.push(JSON.parse(body.toString("utf8")));
+      res.writeHead(202, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+
+    try {
+      const cfg = makeBaseConfig({
+        candidateDatabaseUrl: "postgres://reader:secret_pw@127.0.0.1:5433/candidate_db",
+        ingestUrl: server.url,
+        correlatorTtlMs: 60,
+        reconnectInitialMs: 50,
+        reconnectMaxMs: 80,
+        reconnectGraceMs: 5_000,
+        flushIntervalMs: 60_000,
+        keepaliveIntervalMs: 60_000,
+      });
+
+      const collector = createCollector(cfg, {
+        logger,
+        nowMs: () => clockMs,
+        random: () => 0,
+        clientFactory: (pgCfg) => {
+          const c = new FakePgClient();
+          if (pgCfg.port === 5432) {
+            baselineClients.push(c);
+          } else {
+            candidateClients.push(c);
+          }
+          return c;
+        },
+      });
+
+      await collector.start();
+      assert.equal(baselineClients.length, 1);
+      assert.equal(candidateClients.length, 1);
+
+      // Simulate disconnect + reconnect on candidate side -> opens 5s grace window.
+      candidateClients[0].emit("error", new Error("network blip"));
+      candidateClients[0].emit("end");
+      await new Promise((r) => setTimeout(r, 150));
+      assert.ok(candidateClients.length >= 2);
+      assert.equal(collector.getMetrics().reconnectCount, 1);
+      assert.equal(collector.getMetrics().candidateConnected, true);
+
+      // Inside reconnect grace window:
+      // (a) Single-sided unmatched baseline event -> MUST be suppressed (no false rollback).
+      baselineClients[0].emit("notification", {
+        channel: "driftguard_mutations",
+        payload: JSON.stringify(
+          makeValidNotify({
+            traceKey: "00-grace-unmatched-0000000000000001-01",
+            rowFingerprint: FP_A,
+          }),
+        ),
+      });
+
+      // (b) Verified two-sided mismatch -> MUST STILL emit with driftAgainstBaseline: true!
+      baselineClients[0].emit("notification", {
+        channel: "driftguard_mutations",
+        payload: JSON.stringify(
+          makeValidNotify({
+            traceKey: "00-grace-mismatch-00000000000000001-01",
+            runtimeSide: "baseline",
+            rowFingerprint: FP_A,
+          }),
+        ),
+      });
+      candidateClients[candidateClients.length - 1].emit("notification", {
+        channel: "driftguard_mutations",
+        payload: JSON.stringify(
+          makeValidNotify({
+            traceKey: "00-grace-mismatch-00000000000000001-01",
+            runtimeSide: "candidate",
+            rowFingerprint: FP_B,
+          }),
+        ),
+      });
+
+      await new Promise((r) => setTimeout(r, 120));
+      await collector.flushNow();
+
+      const midMetrics = collector.getMetrics();
+      assert.equal(midMetrics.suppressedReconnectGraceDrift, 1);
+      assert.equal(
+        logs.some((l) => l.event === "correlator_unmatched_during_reconnect_grace"),
+        true,
+      );
+
+      const midEvents = receivedBatches.flatMap((b) => b.orphanMutations ?? []);
+      assert.equal(
+        midEvents.some((e) => e.traceKey === "00-grace-unmatched-0000000000000001-01"),
+        false,
+        "unmatched event during reconnect grace must not be emitted as drift",
+      );
+      const mismatchCand = midEvents.find(
+        (e) =>
+          e.traceKey === "00-grace-mismatch-00000000000000001-01" && e.runtimeSide === "candidate",
+      );
+      assert.ok(mismatchCand, "verified two-sided mismatch must still emit during grace window");
+      assert.equal(mismatchCand.driftAgainstBaseline, true);
+
+      // Advance clock past reconnectGraceMs -> unmatched events resume emitting drift.
+      clockMs += 5_001;
+      baselineClients[0].emit("notification", {
+        channel: "driftguard_mutations",
+        payload: JSON.stringify(
+          makeValidNotify({
+            traceKey: "00-after-grace-unmatched-00000001-01",
+            rowFingerprint: FP_A,
+          }),
+        ),
+      });
+
+      await new Promise((r) => setTimeout(r, 120));
+      await collector.flushNow();
+
+      const afterEvents = receivedBatches.flatMap((b) => b.orphanMutations ?? []);
+      const postGrace = afterEvents.find(
+        (e) => e.traceKey === "00-after-grace-unmatched-00000001-01",
+      );
+      assert.ok(postGrace, "unmatched event after grace expires must emit");
+      assert.equal(postGrace.driftAgainstBaseline, true);
+      assert.equal(collector.getMetrics().suppressedReconnectGraceDrift, 1);
+
+      await collector.stop();
+    } finally {
+      await server.close();
     }
   });
 });
