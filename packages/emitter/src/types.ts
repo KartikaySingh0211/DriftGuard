@@ -2,7 +2,8 @@
  * Public TypeScript contracts for `@driftguard/emitter`.
  */
 
-import type { DbOperation, RuntimeSide } from "@driftguard/contracts";
+import type { CorrelationStatus, DbOperation, RuntimeSide } from "@driftguard/contracts";
+export type { CorrelationStatus };
 
 export class EmitterConfigError extends Error {
   constructor(message: string) {
@@ -49,8 +50,6 @@ export interface RawMutationRecord {
   occurredAt: string;
 }
 
-export type CorrelationStatus = "matched" | "mismatch" | "unmatched" | "overflow_duplicate";
-
 export interface CorrelatedMutationEvent {
   readonly migrationId: string;
   readonly traceKey: string;
@@ -62,6 +61,7 @@ export interface CorrelatedMutationEvent {
   readonly driftAgainstBaseline: boolean;
   readonly occurredAt: string;
   readonly correlationStatus?: CorrelationStatus | undefined;
+  readonly waitingSinceMs?: number | undefined;
 }
 
 export interface CorrelatorConfig {

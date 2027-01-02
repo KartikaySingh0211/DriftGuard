@@ -301,6 +301,31 @@ describe("gate-evaluator.ts — pure sliding-window FSM", () => {
     assert.equal(explicitBoolEval.p99Breached, true);
     assert.match(explicitBoolEval.reason, /2 consecutive windows/);
 
+    // Reconnect-degraded events must HOLD healthy windows without false ROLLBACK,
+    // while hard DB drift / error-rate / hard parity breaches still ROLLBACK.
+    const reconnectHold = evaluateGateWindow(
+      healthyMetrics({ reconnectDegradedCount: 2 }),
+      policy,
+      null,
+    );
+    assert.equal(reconnectHold.decision, "HOLD");
+    assert.equal(reconnectHold.p99Breached, false);
+    assert.match(reconnectHold.reason, /reconnect_degraded_events/);
+
+    const hardDriftWins = evaluateGateWindow(
+      healthyMetrics({ dbDriftCount: 1, reconnectDegradedCount: 2 }),
+      policy,
+      null,
+    );
+    assert.equal(hardDriftWins.decision, "ROLLBACK");
+
+    const errorSpikeWins = evaluateGateWindow(
+      healthyMetrics({ candidateErrorCount: 10, reconnectDegradedCount: 2 }),
+      policy,
+      null,
+    );
+    assert.equal(errorSpikeWins.decision, "ROLLBACK");
+
     // insufficient_samples window with high p99 ratio MUST set p99Breached: false
     const lowSampleSpiky = evaluateGateWindow(
       healthyMetrics({

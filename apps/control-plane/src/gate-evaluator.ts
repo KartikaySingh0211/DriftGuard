@@ -38,6 +38,7 @@ export interface GateWindowMetrics {
   readonly baselineP99Ms: number | null;
   readonly candidateP99Ms: number | null;
   readonly dbDriftCount: number;
+  readonly reconnectDegradedCount?: number | undefined;
 }
 
 export interface GatePolicyThresholds {
@@ -141,6 +142,10 @@ export function evaluateGateWindow(
   const baselineErrorCount = sanitizeNonNegativeInt(metrics.baselineErrorCount, sampleCount);
   const candidateErrorCount = sanitizeNonNegativeInt(metrics.candidateErrorCount, sampleCount);
   const dbDriftCount = sanitizeNonNegativeInt(metrics.dbDriftCount, MAX_INT4);
+  const reconnectDegradedCount = sanitizeNonNegativeInt(
+    metrics.reconnectDegradedCount ?? 0,
+    MAX_INT4,
+  );
 
   const minSampleSize = Math.max(1, sanitizeNonNegativeInt(policy.minSampleSize));
   const minParityRate = sanitizeRateThreshold(policy.minParityRate);
@@ -182,7 +187,8 @@ export function evaluateGateWindow(
 
   const baseMetricsSummary =
     `samples=${sampleCount}, parity_rate=${parityRate}, ` +
-    `error_rate_delta=${errorRateDelta}, ${p99Summary}, db_drift_count=${dbDriftCount}`;
+    `error_rate_delta=${errorRateDelta}, ${p99Summary}, db_drift_count=${dbDriftCount}` +
+    (reconnectDegradedCount > 0 ? `, reconnect_degraded_count=${reconnectDegradedCount}` : "");
 
   // 1. Hard DB drift always triggers immediate ROLLBACK regardless of sample count.
   if (dbDriftCount > maxDbDriftEvents) {
@@ -261,6 +267,23 @@ export function evaluateGateWindow(
       p99Ratio,
       dbDriftCount,
       p99Breached,
+    };
+  }
+
+  // 5b. Unmatched DB mutations whose wait overlapped a collector outage/reconnect window.
+  // Hold explicitly rather than silently passing or triggering a false rollback.
+  if (reconnectDegradedCount > 0) {
+    return {
+      decision: "HOLD",
+      reason: sanitizeReason(
+        `reconnect_degraded_events: ${reconnectDegradedCount} unmatched DB mutation(s) overlapped collector reconnect; ${baseMetricsSummary}`,
+      ),
+      sampleCount,
+      parityRate,
+      errorRateDelta,
+      p99Ratio,
+      dbDriftCount,
+      p99Breached: false,
     };
   }
 

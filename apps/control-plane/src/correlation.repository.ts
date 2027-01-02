@@ -322,7 +322,7 @@ const TRACE_SELECT_COLUMNS = `
 
 const MUTATION_SELECT_COLUMNS = `
   id, migration_id, trace_id, trace_key, runtime_side, table_name,
-  operation, row_fingerprint, lag_ms, drift_against_baseline, occurred_at, ingested_at
+  operation, row_fingerprint, lag_ms, drift_against_baseline, correlation_status, occurred_at, ingested_at
 `;
 
 @Injectable()
@@ -669,14 +669,16 @@ export class CorrelationRepository {
             `INSERT INTO db_mutation_events (
                migration_id, trace_id, trace_key, event_key, runtime_side,
                table_name, operation, row_fingerprint, lag_ms,
-               drift_against_baseline, occurred_at
+               drift_against_baseline, correlation_status, occurred_at
              ) VALUES (
                $1, $2, $3, $4, $5,
                $6, $7, $8, $9,
-               $10, COALESCE($11::timestamptz, now())
+               $10, $11, COALESCE($12::timestamptz, now())
              )
              ON CONFLICT (migration_id, event_key) WHERE event_key IS NOT NULL
-             DO UPDATE SET drift_against_baseline = true
+             DO UPDATE SET
+               drift_against_baseline = true,
+               correlation_status = COALESCE(EXCLUDED.correlation_status, db_mutation_events.correlation_status)
              WHERE db_mutation_events.drift_against_baseline = false
                AND EXCLUDED.drift_against_baseline = true
              RETURNING id, trace_id, (xmax = 0) AS inserted`,
@@ -691,6 +693,7 @@ export class CorrelationRepository {
               orphan.rowFingerprint,
               orphan.lagMs ?? 0,
               orphan.driftAgainstBaseline ?? false,
+              orphan.correlationStatus ?? null,
               orphan.occurredAt ?? null,
             ],
           );

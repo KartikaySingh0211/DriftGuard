@@ -924,7 +924,7 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
         ),
       });
 
-      await new Promise((r) => setTimeout(r, 120));
+      clockMs += 60;
       await collector.flushNow();
 
       const midMetrics = collector.getMetrics();
@@ -935,17 +935,22 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
       );
 
       const midEvents = receivedBatches.flatMap((b) => b.orphanMutations ?? []);
-      assert.equal(
-        midEvents.some((e) => e.traceKey === "00-grace-unmatched-0000000000000001-01"),
-        false,
-        "unmatched event during reconnect grace must not be emitted as drift",
+      const graceUnmatched = midEvents.find(
+        (e) => e.traceKey === "00-grace-unmatched-0000000000000001-01",
       );
+      assert.ok(
+        graceUnmatched,
+        "outage-overlapped unmatched event must be emitted as reconnect_degraded HOLD signal",
+      );
+      assert.equal(graceUnmatched.driftAgainstBaseline, false);
+      assert.equal(graceUnmatched.correlationStatus, "reconnect_degraded");
       const mismatchCand = midEvents.find(
         (e) =>
           e.traceKey === "00-grace-mismatch-00000000000000001-01" && e.runtimeSide === "candidate",
       );
       assert.ok(mismatchCand, "verified two-sided mismatch must still emit during grace window");
       assert.equal(mismatchCand.driftAgainstBaseline, true);
+      assert.equal(mismatchCand.correlationStatus, "mismatch");
 
       // Advance clock past reconnectGraceMs -> unmatched events resume emitting drift.
       clockMs += 5_001;
@@ -959,7 +964,7 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
         ),
       });
 
-      await new Promise((r) => setTimeout(r, 120));
+      clockMs += 60;
       await collector.flushNow();
 
       const afterEvents = receivedBatches.flatMap((b) => b.orphanMutations ?? []);
@@ -968,9 +973,134 @@ describe("@driftguard/collector daemon lifecycle (fake PG client)", () => {
       );
       assert.ok(postGrace, "unmatched event after grace expires must emit");
       assert.equal(postGrace.driftAgainstBaseline, true);
+      assert.equal(postGrace.correlationStatus, "unmatched");
       assert.equal(collector.getMetrics().suppressedReconnectGraceDrift, 1);
 
       await collector.stop();
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("checks wait-period overlap (not expiry time) when reconnectGraceMs === correlatorTtlMs", async () => {
+    const receivedBatches = [];
+    const baselineClients = [];
+    const candidateClients = [];
+    const graceAndTtlMs = 200;
+    let clockMs = 1_000_000;
+
+    const server = await startStubServer(async (req, res) => {
+      const body = await readBody(req);
+      receivedBatches.push(JSON.parse(body.toString("utf8")));
+      res.writeHead(202, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+
+    try {
+      const cfg = makeBaseConfig({
+        candidateDatabaseUrl: "postgres://reader:secret_pw@127.0.0.1:5433/candidate_db",
+        ingestUrl: server.url,
+        correlatorTtlMs: graceAndTtlMs,
+        reconnectInitialMs: 50,
+        reconnectMaxMs: 50,
+        reconnectGraceMs: graceAndTtlMs,
+        flushIntervalMs: 60_000,
+        keepaliveIntervalMs: 60_000,
+      });
+
+      const collector = createCollector(cfg, {
+        logger: new CollectorLogger(() => {}),
+        nowMs: () => clockMs,
+        random: () => 0,
+        clientFactory: (pgCfg) => {
+          const c = new FakePgClient();
+          if (pgCfg.port === 5432) {
+            baselineClients.push(c);
+          } else {
+            candidateClients.push(c);
+          }
+          return c;
+        },
+      });
+
+      await collector.start();
+      const emitBaseline = (traceKey) => {
+        baselineClients[0].emit("notification", {
+          channel: "driftguard_mutations",
+          payload: JSON.stringify(makeValidNotify({ traceKey, rowFingerprint: FP_A })),
+        });
+      };
+
+      // 0) Pre-outage clean event: arrives t=0, expires t=200 before disconnect at t=300 -> drift.
+      emitBaseline("00-pre-outage-clean-0000000000001-01");
+      clockMs += graceAndTtlMs;
+      await collector.flushNow();
+
+      // 1) Pre-reconnect event: arrives t=250, disconnect at t=300 overlaps wait [250, 450].
+      clockMs += 50; // +250
+      emitBaseline("00-pre-reconnect-overlap-0000001-01");
+
+      // Disconnect candidate at t=300 (outage starts at +300).
+      clockMs += 50; // +300
+      candidateClients[0].emit("error", new Error("drop"));
+      candidateClients[0].emit("end");
+
+      // 2) During-outage arrival at +310 (candidate still down).
+      clockMs += 10; // +310
+      emitBaseline("00-during-outage-overlap-0000001-01");
+
+      // Wait for real reconnect timer (~20ms with random=0) -> recovered at +350, grace ends +550.
+      clockMs += 40; // +350
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(collector.getMetrics().candidateConnected, true);
+      assert.equal(collector.getMetrics().reconnectCount, 1);
+
+      // 3) Post-reconnect arrival INSIDE grace window at +400 (grace ends +550).
+      // Because graceMs === correlatorTtlMs (200ms), this event expires at +600 (AFTER grace closes!),
+      // yet its wait period [400, 600] overlapped the outage/grace interval [300, 550].
+      clockMs += 50; // +400
+      emitBaseline("00-post-reconnect-grace-00000001-01");
+
+      // Advance to +605: past BOTH grace end (+550) and TTL expiry (+600).
+      clockMs += 205; // +605
+      await collector.flushNow();
+
+      // 4) Clean post-grace arrival at +605 -> expires at +805 (no overlap with [300, 550]) -> drift.
+      emitBaseline("00-clean-post-grace-0000000000001-01");
+      clockMs += graceAndTtlMs; // +805
+      await collector.flushNow();
+
+      await collector.stop();
+
+      const events = receivedBatches.flatMap((b) => b.orphanMutations ?? []);
+      const findEvent = (traceKey) => events.find((e) => e.traceKey === traceKey);
+
+      const preOutage = findEvent("00-pre-outage-clean-0000000000001-01");
+      assert.ok(preOutage);
+      assert.equal(preOutage.driftAgainstBaseline, true);
+      assert.equal(preOutage.correlationStatus, "unmatched");
+
+      const preReconnect = findEvent("00-pre-reconnect-overlap-0000001-01");
+      assert.ok(preReconnect);
+      assert.equal(preReconnect.driftAgainstBaseline, false);
+      assert.equal(preReconnect.correlationStatus, "reconnect_degraded");
+
+      const duringOutage = findEvent("00-during-outage-overlap-0000001-01");
+      assert.ok(duringOutage);
+      assert.equal(duringOutage.driftAgainstBaseline, false);
+      assert.equal(duringOutage.correlationStatus, "reconnect_degraded");
+
+      const postReconnectInsideGrace = findEvent("00-post-reconnect-grace-00000001-01");
+      assert.ok(postReconnectInsideGrace);
+      assert.equal(postReconnectInsideGrace.driftAgainstBaseline, false);
+      assert.equal(postReconnectInsideGrace.correlationStatus, "reconnect_degraded");
+
+      const cleanPostGrace = findEvent("00-clean-post-grace-0000000000001-01");
+      assert.ok(cleanPostGrace);
+      assert.equal(cleanPostGrace.driftAgainstBaseline, true);
+      assert.equal(cleanPostGrace.correlationStatus, "unmatched");
+
+      assert.equal(collector.getMetrics().suppressedReconnectGraceDrift, 3);
     } finally {
       await server.close();
     }

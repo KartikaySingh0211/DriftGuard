@@ -11,12 +11,12 @@ Every count, exit status, and check listed below maps to a reproducible command 
 | **Formatting** | `npm run format:check` | Exit `0` |
 | **Build (all 7 workspaces)** | `npm run build` | Exit `0` (`contracts` → `emitter` → `diff` → `proxy` → `collector` → `control-plane` → `console`; sets `0o755` on CLI `dist/cli.js` files) |
 | **Typecheck (all 7 workspaces)** | `npm run typecheck` | Exit `0` |
-| **Unit, contract, security & bundle tests** | `npm test` | `264 pass, 0 fail, 0 cancelled, 1 skip` *(265 total; Windows symlink `EPERM` skip in `@driftguard/diff`)* |
+| **Unit, contract, security & bundle tests** | `npm test` | `266 pass, 0 fail, 0 cancelled, 1 skip` *(267 total; Windows symlink `EPERM` skip in `@driftguard/diff`)* |
 | **Offline replay CLI (`npm` script)** | `npm run replay -- --fixtures fixtures/replay/core-cases.json --format text` | `18/18 passed` |
 | **Offline replay CLI (`npx` binary)** | `npx --no-install driftguard-replay --fixtures fixtures/replay/core-cases.json --format text` | `18/18 passed` *(verified in CI)* |
-| **PG16 integration (`@driftguard/control-plane`)** | `npm run test:integration --workspace=@driftguard/control-plane` | `21/21 pass` *(ephemeral `postgres:16-alpine`, least-privilege `driftguard_writer`, `0001`–`0003` migrations)* |
-| **PG16 integration (`@driftguard/collector`)** | `npm run test:integration --workspace=@driftguard/collector` | `6/6 pass` *(real `LISTEN/NOTIFY`, `row_fingerprint_emitter.sql` trigger hook, reconnect after `pg_terminate_backend`, `0001`–`0003` migrations)* |
-| **End-to-end demo harness** | `npm run build && npm run demo` | `result: "PASS"` in `22.149s` (`5` scenarios incl. live dual-DB PG trigger + collector `db_row_mismatch`, plus live `next start` console checks) |
+| **PG16 integration (`@driftguard/control-plane`)** | `npm run test:integration --workspace=@driftguard/control-plane` | `21/21 pass` *(ephemeral `postgres:16-alpine`, least-privilege `driftguard_writer`, `0001`–`0004` migrations)* |
+| **PG16 integration (`@driftguard/collector`)** | `npm run test:integration --workspace=@driftguard/collector` | `6/6 pass` *(real `LISTEN/NOTIFY`, `row_fingerprint_emitter.sql` trigger hook, reconnect after `pg_terminate_backend`, `0001`–`0004` migrations)* |
+| **End-to-end demo harness** | `npm run build && npm run demo` | `result: "PASS"` in `24.095s` (`5` scenarios incl. live Python/Rust DB writes + PG trigger + collector `db_row_mismatch`, plus live `next start` console checks) |
 | **Proxy fault-injection benchmark** | `npm run benchmark:proxy` | `0` baseline errors across 6 fault scenarios (`healthy`, `hang`, `slow_drip`, `http_500_spike`, `reset_socket`, `oversized_body`; `p99GuardrailMs: 339.05`) |
 | **Proxy load-overhead benchmark** | `npm run benchmark:load` | `passed: true`, `0` errors across `9,000` measured requests (`3,000` per mode), `0` invalid HMAC batches, `0` unredacted traces ([`proxy-load-overhead.json`](benchmarks/proxy-load-overhead.json)) |
 
@@ -26,14 +26,14 @@ Measured on `feat/credibility-hardening` (`node v24.4.1`, `win32`/`x64`):
 
 | Workspace | Tests | Pass | Fail | Cancelled | Skipped | Notes |
 | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `@driftguard/collector` | 14 | 14 | 0 | 0 | 0 | Config/TLS/SSRF, 7-key parser, `eventKey`, HMAC retry sink, reconnect & `reconnectGraceMs` |
-| `@driftguard/contracts` | 46 | 46 | 0 | 0 | 0 | JSON Schema Draft 2020-12, redactor, ReDoS bounds, framing/auth, `pglite` migrations `0001`–`0003` |
+| `@driftguard/collector` | 15 | 15 | 0 | 0 | 0 | Config/TLS/SSRF, 7-key parser, `eventKey`, HMAC retry sink, wait-period overlap & `reconnect_degraded` HOLD |
+| `@driftguard/contracts` | 47 | 47 | 0 | 0 | 0 | JSON Schema Draft 2020-12, redactor, ReDoS bounds, framing/auth, `pglite` migrations `0001`–`0004` |
 | `@driftguard/diff` | 42 | 41 | 0 | 0 | 1 | Semantic diff, volatile paths, Kuhn matching, replay CLI (`1` Windows symlink `EPERM` skip) |
 | `@driftguard/emitter` | 30 | 30 | 0 | 0 | 0 | `computeRowFingerprint`, multiset `DbMutationCorrelator` + `CorrelationStatus`, `BoundedMutationEmitter`, `pglite` trigger parity |
 | `@driftguard/proxy` | 63 | 63 | 0 | 0 | 0 | Non-blocking tee, `ShadowQueue`, timeouts, SSRF/smuggling guards, Admin API, `write-guard` idempotency |
 | `@driftguard/console` | 24 | 24 | 0 | 0 | 0 | `security-and-validation.test.mjs`, `bundle-check.test.mjs` (`.next/static/` secret isolation) |
-| `@driftguard/control-plane` | 46 | 46 | 0 | 0 | 0 | Config, HTTP/framing guards, rate limiter, auth scopes, `p99_breached` gate FSM, rollback webhook, worker |
-| **Total** | **265** | **264** | **0** | **0** | **1** | |
+| `@driftguard/control-plane` | 46 | 46 | 0 | 0 | 0 | Config, HTTP/framing guards, rate limiter, auth scopes, `p99_breached` & `reconnect_degraded` gate FSM, rollback webhook, worker |
+| **Total** | **267** | **266** | **0** | **0** | **1** | |
 
 ## Node.js 20 / 22 / 24 Compatibility
 

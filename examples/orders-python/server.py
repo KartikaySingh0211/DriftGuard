@@ -7,11 +7,17 @@ verification. Serves deterministic synthetic order data with zero PII and zero
 persistent mutable state.
 """
 
+import base64
+import hashlib
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
+import secrets
 import signal
+import socket
+import struct
 import sys
 import threading
 from urllib.parse import urlsplit
@@ -28,6 +34,207 @@ TRACE_KEY_RE = re.compile(r"\A[A-Za-z0-9._:-]{16,128}\Z")
 CONTENT_LENGTH_RE = re.compile(r"\A(?:0|[1-9][0-9]*)\Z")
 
 _CONCURRENCY_SEMAPHORE = threading.Semaphore(MAX_CONCURRENT_REQUESTS)
+_DB_CONFIG: dict | None = None
+_MAX_PG_MESSAGE_BYTES = 65_536
+_MAX_SCRAM_ITERATIONS = 100_000
+
+
+def _pg_recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise OSError("pg_eof")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _pg_read_message(sock: socket.socket) -> tuple[bytes, bytes]:
+    header = _pg_recv_exact(sock, 5)
+    msg_type = header[:1]
+    length = struct.unpack("!I", header[1:5])[0]
+    if length < 4 or length > _MAX_PG_MESSAGE_BYTES:
+        raise ValueError("pg_invalid_message_length")
+    payload = _pg_recv_exact(sock, length - 4) if length > 4 else b""
+    return msg_type, payload
+
+
+def _pg_send_message(sock: socket.socket, msg_type: bytes, payload: bytes) -> None:
+    sock.sendall(msg_type + struct.pack("!I", len(payload) + 4) + payload)
+
+
+def _pg_parse_scram_attrs(text: str) -> dict[str, str]:
+    attrs: dict[str, str] = {}
+    for part in text.split(","):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            attrs[k] = v
+    return attrs
+
+
+def _pg_authenticate(sock: socket.socket, cfg: dict) -> None:
+    client_nonce = ""
+    client_first_bare = ""
+    expected_server_sig: bytes | None = None
+    password_bytes = cfg["password"].encode("utf-8")
+
+    while True:
+        msg_type, payload = _pg_read_message(sock)
+        if msg_type == b"R":
+            code = struct.unpack("!I", payload[:4])[0]
+            if code == 0:
+                continue
+            if code == 3:
+                _pg_send_message(sock, b"p", password_bytes + b"\x00")
+            elif code == 10:
+                mechs = payload[4:].decode("utf-8").split("\x00")
+                if "SCRAM-SHA-256" not in mechs:
+                    raise ValueError("pg_scram_not_offered")
+                client_nonce = base64.b64encode(secrets.token_bytes(18)).decode("ascii")
+                client_first_bare = f"n=,r={client_nonce}"
+                client_first = f"n,,{client_first_bare}".encode("utf-8")
+                _pg_send_message(
+                    sock,
+                    b"p",
+                    b"SCRAM-SHA-256\x00" + struct.pack("!I", len(client_first)) + client_first,
+                )
+            elif code == 11:
+                server_first = payload[4:].decode("utf-8")
+                attrs = _pg_parse_scram_attrs(server_first)
+                server_nonce = attrs.get("r", "")
+                if not server_nonce.startswith(client_nonce):
+                    raise ValueError("pg_scram_nonce_mismatch")
+                iterations = int(attrs["i"])
+                if iterations < 1 or iterations > _MAX_SCRAM_ITERATIONS:
+                    raise ValueError("pg_scram_iter_out_of_range")
+                salt = base64.b64decode(attrs["s"])
+                salted_pw = hashlib.pbkdf2_hmac("sha256", password_bytes, salt, iterations)
+                client_key = hmac.new(salted_pw, b"Client Key", hashlib.sha256).digest()
+                stored_key = hashlib.sha256(client_key).digest()
+                client_final_no_proof = f"c=biws,r={server_nonce}"
+                auth_msg = f"{client_first_bare},{server_first},{client_final_no_proof}".encode("utf-8")
+                client_sig = hmac.new(stored_key, auth_msg, hashlib.sha256).digest()
+                proof = bytes(a ^ b for a, b in zip(client_key, client_sig))
+                server_key = hmac.new(salted_pw, b"Server Key", hashlib.sha256).digest()
+                expected_server_sig = hmac.new(server_key, auth_msg, hashlib.sha256).digest()
+                client_final = f"{client_final_no_proof},p={base64.b64encode(proof).decode('ascii')}"
+                _pg_send_message(sock, b"p", client_final.encode("utf-8"))
+            elif code == 12:
+                server_final = payload[4:].decode("utf-8")
+                attrs = _pg_parse_scram_attrs(server_final)
+                actual_sig = base64.b64decode(attrs["v"])
+                if expected_server_sig is None or not hmac.compare_digest(actual_sig, expected_server_sig):
+                    raise ValueError("pg_scram_server_sig_mismatch")
+            else:
+                raise ValueError("pg_unsupported_auth_method")
+        elif msg_type == b"Z":
+            return
+        elif msg_type == b"E":
+            raise RuntimeError("pg_auth_error")
+
+
+def _pg_exec_params(sock: socket.socket, sql: str, params: list[str]) -> None:
+    parse = b"\x00" + sql.encode("utf-8") + b"\x00" + struct.pack("!H", 0)
+    _pg_send_message(sock, b"P", parse)
+
+    bind = bytearray(b"\x00\x00")
+    bind.extend(struct.pack("!H", 0))
+    bind.extend(struct.pack("!H", len(params)))
+    for param in params:
+        encoded = param.encode("utf-8")
+        bind.extend(struct.pack("!I", len(encoded)))
+        bind.extend(encoded)
+    bind.extend(struct.pack("!H", 0))
+    _pg_send_message(sock, b"B", bytes(bind))
+    _pg_send_message(sock, b"E", b"\x00" + struct.pack("!I", 0))
+    _pg_send_message(sock, b"S", b"")
+
+    saw_error = False
+    while True:
+        msg_type, _payload = _pg_read_message(sock)
+        if msg_type == b"E":
+            saw_error = True
+        elif msg_type == b"Z":
+            if saw_error:
+                raise RuntimeError("pg_query_failed")
+            return
+
+
+def _pg_insert_order(
+    cfg: dict,
+    order_id: str,
+    sku: str,
+    quantity: int,
+    total_cents: int,
+    status: str,
+    trace_key: str | None,
+) -> None:
+    with socket.create_connection((cfg["host"], cfg["port"]), timeout=SOCKET_TIMEOUT_SECONDS) as sock:
+        sock.settimeout(SOCKET_TIMEOUT_SECONDS)
+        body = (
+            struct.pack("!I", 196_608)
+            + b"user\x00"
+            + cfg["user"].encode("utf-8")
+            + b"\x00database\x00"
+            + cfg["database"].encode("utf-8")
+            + b"\x00application_name\x00orders-python-demo\x00\x00"
+        )
+        sock.sendall(struct.pack("!I", len(body) + 4) + body)
+        _pg_authenticate(sock, cfg)
+
+        try:
+            _pg_exec_params(sock, "BEGIN", [])
+            if trace_key is not None:
+                _pg_exec_params(
+                    sock,
+                    "SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)",
+                    [trace_key],
+                )
+            _pg_exec_params(
+                sock,
+                "SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)",
+                [cfg["runtime_side"]],
+            )
+            _pg_exec_params(
+                sock,
+                "INSERT INTO public.orders (order_id, sku, quantity, total_cents, status) VALUES ($1, $2, $3::int, $4::int, $5)",
+                [order_id, sku, str(quantity), str(total_cents), status],
+            )
+            _pg_exec_params(sock, "COMMIT", [])
+        except Exception:
+            try:
+                _pg_exec_params(sock, "ROLLBACK", [])
+            except Exception:
+                pass
+            raise
+        finally:
+            try:
+                _pg_send_message(sock, b"X", b"")
+            except Exception:
+                pass
+
+
+def _load_db_config() -> dict | None:
+    host = os.environ.get("ORDERS_DB_HOST", "").strip()
+    if not host:
+        return None
+    port = _parse_port(os.environ.get("ORDERS_DB_PORT", "5432").strip())
+    database = os.environ.get("ORDERS_DB_NAME", "").strip()
+    user = os.environ.get("ORDERS_DB_USER", "postgres").strip()
+    password = os.environ.get("ORDERS_DB_PASSWORD", "")
+    runtime_side = os.environ.get("ORDERS_DB_RUNTIME_SIDE", "baseline").strip()
+    if not database or not user:
+        raise ValueError("ORDERS_DB_NAME and ORDERS_DB_USER are required when ORDERS_DB_HOST is set")
+    if runtime_side not in ("baseline", "candidate"):
+        raise ValueError("ORDERS_DB_RUNTIME_SIDE must be 'baseline' or 'candidate'")
+    return {
+        "host": host,
+        "port": port,
+        "database": database,
+        "user": user,
+        "password": password,
+        "runtime_side": runtime_side,
+    }
 
 
 def _fnv1a_32(text: str) -> int:
@@ -280,8 +487,27 @@ class OrdersHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "invalid_order_id", "code": "BAD_REQUEST"}, trace_key)
             return
 
-        # Side-effect mode and idempotency headers are intentionally stateless in this fixture.
-        total = round((quantity * unit_price_cents) / 100.0, 2)
+        # Side-effect mode and idempotency headers are intentionally stateless unless ORDERS_DB_HOST is set.
+        total_cents = quantity * unit_price_cents
+        if _DB_CONFIG is not None:
+            try:
+                _pg_insert_order(
+                    _DB_CONFIG,
+                    resolved_order_id,
+                    sku,
+                    quantity,
+                    total_cents,
+                    "confirmed",
+                    trace_key,
+                )
+            except (OSError, ValueError, RuntimeError):
+                self._send_json(
+                    500,
+                    {"error": "db_write_failed", "code": "DB_WRITE_FAILED"},
+                    trace_key,
+                )
+                return
+        total = round(total_cents / 100.0, 2)
         self._send_json(
             201,
             {
@@ -334,9 +560,11 @@ def _parse_port(raw: str) -> int:
 
 
 def main() -> int:
+    global _DB_CONFIG
     host = os.environ.get("ORDERS_HOST", "127.0.0.1").strip() or "127.0.0.1"
     try:
         port = _parse_port(os.environ.get("ORDERS_PORT", "8081").strip())
+        _DB_CONFIG = _load_db_config()
     except ValueError as exc:
         sys.stderr.write(f"{exc}\n")
         return 1

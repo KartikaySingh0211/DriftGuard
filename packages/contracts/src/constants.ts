@@ -82,6 +82,14 @@ export const RUNTIME_SIDES = ["baseline", "candidate"] as const;
 
 export const DB_OPERATIONS = ["INSERT", "UPDATE", "DELETE"] as const;
 
+export const CORRELATION_STATUSES = [
+  "matched",
+  "mismatch",
+  "unmatched",
+  "overflow_duplicate",
+  "reconnect_degraded",
+] as const;
+
 export const GATE_DECISIONS = ["PASS", "HOLD", "ROLLBACK"] as const;
 
 // Validation regexes (1:1 with SQL CHECK constraints; all strictly linear-time)

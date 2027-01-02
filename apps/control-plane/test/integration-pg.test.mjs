@@ -29,6 +29,10 @@ const SCHEMA_0003_SQL_PATH = path.join(
   REPO_ROOT,
   "db/migrations/0003_gate_p99_breached_column.sql",
 );
+const SCHEMA_0004_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db/migrations/0004_mutation_event_correlation_status.sql",
+);
 
 const CONTAINER_NAME = "dg-cp-pg";
 const PG_SUPER_USER = "postgres";
@@ -305,9 +309,11 @@ describe("Control Plane end-to-end integration (live PostgreSQL 16 as driftguard
     const schemaSql = await readFile(SCHEMA_SQL_PATH, "utf8");
     const schema0002Sql = await readFile(SCHEMA_0002_SQL_PATH, "utf8");
     const schema0003Sql = await readFile(SCHEMA_0003_SQL_PATH, "utf8");
+    const schema0004Sql = await readFile(SCHEMA_0004_SQL_PATH, "utf8");
     await adminPool.query(schemaSql);
     await adminPool.query(schema0002Sql);
     await adminPool.query(schema0003Sql);
+    await adminPool.query(schema0004Sql);
 
     // Seed migrations A and B (both allow_live_writes = false).
     await adminPool.query(

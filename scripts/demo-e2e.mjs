@@ -47,6 +47,12 @@ const SCHEMA_0003_SQL_PATH = path.join(
   "migrations",
   "0003_gate_p99_breached_column.sql",
 );
+const SCHEMA_0004_SQL_PATH = path.join(
+  REPO_ROOT,
+  "db",
+  "migrations",
+  "0004_mutation_event_correlation_status.sql",
+);
 const TRIGGER_HOOK_SQL_PATH = path.join(REPO_ROOT, "db", "hooks", "row_fingerprint_emitter.sql");
 const PYTHON_SERVER_PATH = path.join(REPO_ROOT, "examples", "orders-python", "server.py");
 const RUST_DOCKER_DIR = path.join(REPO_ROOT, "examples", "orders-rust");
@@ -106,6 +112,7 @@ const DEFAULT_POLICY = Object.freeze({
 });
 
 const createdContainers = new Set();
+const createdNetworks = new Set();
 const spawnedChildren = new Set();
 const secretValues = [];
 let shuttingDown = false;
@@ -183,6 +190,7 @@ function checkPrerequisites() {
     SCHEMA_SQL_PATH,
     SCHEMA_0002_SQL_PATH,
     SCHEMA_0003_SQL_PATH,
+    SCHEMA_0004_SQL_PATH,
     TRIGGER_HOOK_SQL_PATH,
     PYTHON_SERVER_PATH,
     path.join(RUST_DOCKER_DIR, "Dockerfile"),
@@ -371,11 +379,38 @@ function removeContainer(name) {
   }
 }
 
+function removeNetwork(name) {
+  if (!name) return;
+  try {
+    execFileSync("docker", ["network", "rm", name], {
+      shell: false,
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+  } catch {
+    // Network may already be removed.
+  } finally {
+    createdNetworks.delete(name);
+  }
+}
+
+function createDockerNetwork(label) {
+  const name = `driftguard-demo-net-${label}-${shortHex()}`;
+  runExecFile("docker", ["network", "create", name]);
+  createdNetworks.add(name);
+  return {
+    name,
+    remove: () => removeNetwork(name),
+  };
+}
+
 async function cleanupAll() {
   const children = Array.from(spawnedChildren);
   await Promise.all(children.map((child) => stopChild(child)));
   for (const name of Array.from(createdContainers)) {
     removeContainer(name);
+  }
+  for (const name of Array.from(createdNetworks)) {
+    removeNetwork(name);
   }
 }
 
@@ -408,14 +443,16 @@ function buildMinimalChildEnv(overrides) {
   return { ...env, ...overrides };
 }
 
-function startPythonBaseline(pythonBin, port) {
+function startPythonBaseline(pythonBin, port, dbEnv = null) {
+  const envOverrides = {
+    ORDERS_HOST: "127.0.0.1",
+    ORDERS_PORT: String(port),
+    ...(dbEnv ?? {}),
+  };
   const child = spawn(pythonBin, [PYTHON_SERVER_PATH], {
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
-    env: buildMinimalChildEnv({
-      ORDERS_HOST: "127.0.0.1",
-      ORDERS_PORT: String(port),
-    }),
+    env: buildMinimalChildEnv(envOverrides),
   });
   spawnedChildren.add(child);
   const stderrChunks = [];
@@ -435,7 +472,7 @@ function startPythonBaseline(pythonBin, port) {
   return child;
 }
 
-async function startRustCandidate(faultMode, hangMs = 2_000) {
+async function startRustCandidate(faultMode, hangMs = 2_000, dbOptions = null) {
   const port = await getFreeLoopbackPort();
   const containerName = `driftguard-demo-rust-${shortHex()}`;
   const args = [
@@ -444,6 +481,7 @@ async function startRustCandidate(faultMode, hangMs = 2_000) {
     "--rm",
     "--name",
     containerName,
+    ...(dbOptions?.networkName ? ["--network", dbOptions.networkName] : []),
     "-p",
     `127.0.0.1:${port}:8082`,
     "--security-opt=no-new-privileges:true",
@@ -458,6 +496,22 @@ async function startRustCandidate(faultMode, hangMs = 2_000) {
     "ORDERS_FAULT_MODE",
     "-e",
     "ORDERS_HANG_MS",
+    ...(dbOptions
+      ? [
+          "-e",
+          "ORDERS_DB_HOST",
+          "-e",
+          "ORDERS_DB_PORT",
+          "-e",
+          "ORDERS_DB_NAME",
+          "-e",
+          "ORDERS_DB_USER",
+          "-e",
+          "ORDERS_DB_PASSWORD",
+          "-e",
+          "ORDERS_DB_RUNTIME_SIDE",
+        ]
+      : []),
     RUST_IMAGE_TAG,
   ];
   createdContainers.add(containerName);
@@ -467,6 +521,16 @@ async function startRustCandidate(faultMode, hangMs = 2_000) {
         ...process.env,
         ORDERS_FAULT_MODE: faultMode,
         ORDERS_HANG_MS: String(hangMs),
+        ...(dbOptions
+          ? {
+              ORDERS_DB_HOST: dbOptions.host,
+              ORDERS_DB_PORT: String(dbOptions.port),
+              ORDERS_DB_NAME: dbOptions.database,
+              ORDERS_DB_USER: dbOptions.user,
+              ORDERS_DB_PASSWORD: dbOptions.password,
+              ORDERS_DB_RUNTIME_SIDE: dbOptions.runtimeSide,
+            }
+          : {}),
       },
     });
     await waitForHttpHealth(port, "/healthz", 15_000);
@@ -528,7 +592,7 @@ async function startPostgresContainer(pgSuperPass) {
   }
 }
 
-async function startAppPostgresContainer(label, pgPass, dbName) {
+async function startAppPostgresContainer(label, pgPass, dbName, networkName = null) {
   const port = await getFreeLoopbackPort();
   const containerName = `driftguard-demo-app-${label}-${shortHex()}`;
   const args = [
@@ -537,6 +601,7 @@ async function startAppPostgresContainer(label, pgPass, dbName) {
     "--rm",
     "--name",
     containerName,
+    ...(networkName ? ["--network", networkName] : []),
     "-p",
     `127.0.0.1:${port}:5432`,
     "--security-opt=no-new-privileges:true",
@@ -616,28 +681,14 @@ async function setupAppOrdersDatabase(containerName, pgPass, dbName) {
   );
 }
 
-async function emitOrderInsert(
-  connectionString,
-  { orderId, sku, quantity, totalCents, status, traceKey, runtimeSide },
-) {
+async function fetchOrdersRows(connectionString) {
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_catalog.set_config('driftguard.trace_key', $1, true)", [
-      traceKey,
-    ]);
-    await client.query("SELECT pg_catalog.set_config('driftguard.runtime_side', $1, true)", [
-      runtimeSide,
-    ]);
-    await client.query(
-      "INSERT INTO public.orders (order_id, sku, quantity, total_cents, status) VALUES ($1, $2, $3, $4, $5)",
-      [orderId, sku, quantity, totalCents, status],
+    const res = await client.query(
+      "SELECT order_id, sku, quantity, total_cents, status FROM public.orders ORDER BY order_id ASC",
     );
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
+    return res.rows;
   } finally {
     await client.end();
   }
@@ -686,7 +737,8 @@ async function bootstrapDatabase(pgContainerName, pgSuperPass, writerPass) {
   const schemaSql = await readFile(SCHEMA_SQL_PATH, "utf8");
   const schema0002Sql = await readFile(SCHEMA_0002_SQL_PATH, "utf8");
   const schema0003Sql = await readFile(SCHEMA_0003_SQL_PATH, "utf8");
-  for (const sql of [schemaSql, schema0002Sql, schema0003Sql]) {
+  const schema0004Sql = await readFile(SCHEMA_0004_SQL_PATH, "utf8");
+  for (const sql of [schemaSql, schema0002Sql, schema0003Sql, schema0004Sql]) {
     runExecFile(
       "docker",
       [
@@ -982,6 +1034,7 @@ async function runScenarioWithStack({
   hangMs = 2_000,
   candidateTimeoutMs = 500,
   pythonPort,
+  rustDbOptions = null,
   writerUrl,
   hmacKeys,
   hmacSecret,
@@ -991,7 +1044,7 @@ async function runScenarioWithStack({
   execute,
 }) {
   const migration = SCENARIO_MIGRATIONS[scenarioKey];
-  const rust = await startRustCandidate(faultMode, hangMs);
+  const rust = await startRustCandidate(faultMode, hangMs, rustDbOptions);
   let proxy = null;
   let cp = null;
 
@@ -1398,20 +1451,24 @@ async function main() {
     },
   });
 
-  // Scenario 4: db_row_mismatch (5 HTTP requests < min_sample_size=20 + real PG trigger/collector DB drift)
+  // Scenario 4: db_row_mismatch (4 GET + 1 POST < min_sample_size=20; Python & Rust write directly to isolated PG DBs)
   logInfo("Running scenario 4/5: db_row_mismatch...");
-  const baselineAppPass = generateSecretHex();
-  const candidateAppPass = generateSecretHex();
+  const baselineAppPass = registerSecret(generateSecretHex());
+  const candidateAppPass = registerSecret(generateSecretHex());
   const baselineAppDbName = "orders_baseline";
   const candidateAppDbName = "orders_candidate";
+  let candidateNetwork = null;
   let baselineAppDb = null;
   let candidateAppDb = null;
+  let pythonDbChild = null;
   try {
+    candidateNetwork = createDockerNetwork("dbdrift");
     baselineAppDb = await startAppPostgresContainer("baseline", baselineAppPass, baselineAppDbName);
     candidateAppDb = await startAppPostgresContainer(
       "candidate",
       candidateAppPass,
       candidateAppDbName,
+      candidateNetwork.name,
     );
     await setupAppOrdersDatabase(baselineAppDb.containerName, baselineAppPass, baselineAppDbName);
     await setupAppOrdersDatabase(
@@ -1420,10 +1477,30 @@ async function main() {
       candidateAppDbName,
     );
 
+    const pythonDbPort = await getFreeLoopbackPort();
+    pythonDbChild = startPythonBaseline(pythonBin, pythonDbPort, {
+      ORDERS_DB_HOST: "127.0.0.1",
+      ORDERS_DB_PORT: String(baselineAppDb.port),
+      ORDERS_DB_NAME: baselineAppDbName,
+      ORDERS_DB_USER: PG_SUPER_USER,
+      ORDERS_DB_PASSWORD: baselineAppPass,
+      ORDERS_DB_RUNTIME_SIDE: "baseline",
+    });
+    await waitForHttpHealth(pythonDbPort, "/healthz", 15_000);
+
     scenarios.db_row_mismatch = await runScenarioWithStack({
       scenarioKey: "db_row_mismatch",
       faultMode: "db_row_mismatch",
-      pythonPort,
+      pythonPort: pythonDbPort,
+      rustDbOptions: {
+        networkName: candidateNetwork.name,
+        host: candidateAppDb.containerName,
+        port: 5432,
+        database: candidateAppDbName,
+        user: PG_SUPER_USER,
+        password: candidateAppPass,
+        runtimeSide: "candidate",
+      },
       writerUrl,
       hmacKeys,
       hmacSecret: hmacSecretsByScenario.db_row_mismatch,
@@ -1456,7 +1533,10 @@ async function main() {
             "collector must connect to candidate app DB",
           );
 
-          const traffic = await sendMixedTraffic(proxyInfo.proxyPort, "dbdrift", 5, 0);
+          // 4 GETs + 1 isolated POST = 5 total requests (< min_sample_size=20).
+          // Both Python baseline and Rust candidate insert into their own Postgres DBs
+          // while handling POST /v1/orders; Rust intentionally writes total_cents + 1.
+          const traffic = await sendMixedTraffic(proxyInfo.proxyPort, "dbdrift", 4, 1);
           assert.equal(traffic.baselineErrors, 0, "db_row_mismatch must have 0 baseline errors");
 
           const metrics = await waitForProxySinkFlush(proxy, traffic.totalRequests);
@@ -1471,26 +1551,27 @@ async function main() {
             "db_row_mismatch HTTP traces must show 100% HTTP parity",
           );
 
-          const corrTrace = httpTraces[0];
-          const corrTraceKey = corrTrace.trace_key;
-          const corrOrder = {
-            orderId: "ord-dbdrift-corr-01",
-            sku: "SKU-412",
-            quantity: 2,
-            status: "confirmed",
-          };
-          await emitOrderInsert(baselineAppDb.url, {
-            ...corrOrder,
-            totalCents: 19998,
-            traceKey: corrTraceKey,
-            runtimeSide: "baseline",
-          });
-          await emitOrderInsert(candidateAppDb.url, {
-            ...corrOrder,
-            totalCents: 19999,
-            traceKey: corrTraceKey,
-            runtimeSide: "candidate",
-          });
+          const postTrace = httpTraces.find((trace) => trace.http_method === "POST");
+          assert.ok(postTrace, "Expected persisted POST /v1/orders trace in db_row_mismatch");
+          const corrTraceKey = postTrace.trace_key;
+
+          const baselineOrderRows = await fetchOrdersRows(baselineAppDb.url);
+          const candidateOrderRows = await fetchOrdersRows(candidateAppDb.url);
+          assert.equal(
+            baselineOrderRows.length,
+            1,
+            "Expected Python baseline service to insert 1 row into orders_baseline.public.orders",
+          );
+          assert.equal(
+            candidateOrderRows.length,
+            1,
+            "Expected Rust candidate service to insert 1 row into orders_candidate.public.orders",
+          );
+          assert.equal(
+            candidateOrderRows[0].total_cents,
+            baselineOrderRows[0].total_cents + 1,
+            "Rust candidate db_row_mismatch must persist total_cents + 1",
+          );
 
           const mutationRows = await waitForPersistedMutations(
             pgContainer.superUrl,
@@ -1508,8 +1589,8 @@ async function main() {
           assert.equal(candidateRow.table_name, "public.orders");
           assert.equal(baselineRow.operation, "INSERT");
           assert.equal(candidateRow.operation, "INSERT");
-          assert.equal(baselineRow.trace_id, corrTrace.id);
-          assert.equal(candidateRow.trace_id, corrTrace.id);
+          assert.equal(baselineRow.trace_id, postTrace.id);
+          assert.equal(candidateRow.trace_id, postTrace.id);
           assert.match(baselineRow.event_key, /^sha256:[0-9a-f]{64}$/);
           assert.match(candidateRow.event_key, /^sha256:[0-9a-f]{64}$/);
           assert.notEqual(
@@ -1585,7 +1666,7 @@ async function main() {
 
           return {
             faultMode: "db_row_mismatch",
-            detectionPath: "pg_trigger_listen_notify_collector",
+            detectionPath: "service_db_write_pg_trigger_listen_notify_collector",
             requestsSent: traffic.totalRequests,
             httpRequestsSent: traffic.totalRequests,
             correlatedDbMutationEvents: mutationRows.length,
@@ -1621,11 +1702,17 @@ async function main() {
       },
     });
   } finally {
+    if (pythonDbChild !== null) {
+      await stopChild(pythonDbChild);
+    }
     if (candidateAppDb !== null) {
       candidateAppDb.stop();
     }
     if (baselineAppDb !== null) {
       baselineAppDb.stop();
+    }
+    if (candidateNetwork !== null) {
+      candidateNetwork.remove();
     }
   }
 

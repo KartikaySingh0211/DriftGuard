@@ -85,6 +85,9 @@ function toOrphanMutationPayload(
     rowFingerprint: event.rowFingerprint,
     lagMs: event.lagMs,
     driftAgainstBaseline: event.driftAgainstBaseline,
+    ...(event.correlationStatus !== undefined
+      ? { correlationStatus: event.correlationStatus }
+      : {}),
     occurredAt: event.occurredAt,
   };
 }

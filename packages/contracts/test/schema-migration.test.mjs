@@ -934,4 +934,59 @@ describe("PostgreSQL schema migration 0001_initial_schema.sql (PGlite WASM)", ()
     );
     assert.equal(verAfterDown.rows.length, 0);
   });
+
+  it("applies and rolls back 0004_mutation_event_correlation_status.sql idempotently with CHECK enforcement", async () => {
+    const up0004 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0004_mutation_event_correlation_status.sql"),
+      "utf8",
+    );
+    const down0004 = await readFile(
+      path.join(REPO_ROOT, "db/migrations/0004_mutation_event_correlation_status.down.sql"),
+      "utf8",
+    );
+
+    await db.exec(up0004);
+    await db.exec(up0004);
+
+    const verRes = await db.query(
+      `SELECT version FROM schema_migrations WHERE version = '0004_mutation_event_correlation_status'`,
+    );
+    assert.equal(verRes.rows.length, 1);
+
+    const okRes = await db.query(
+      `INSERT INTO db_mutation_events (
+        migration_id, trace_key, runtime_side, table_name, operation,
+        row_fingerprint, drift_against_baseline, correlation_status
+      ) VALUES (
+        $1, '00-0004-hold-test-00000000000001-01', 'baseline', 'public.orders', 'INSERT',
+        'sha256:${"a".repeat(64)}', false, 'reconnect_degraded'
+      ) RETURNING correlation_status`,
+      [MIGRATION_A_ID],
+    );
+    assert.equal(okRes.rows[0].correlation_status, "reconnect_degraded");
+
+    await expectPgError(
+      () =>
+        db.query(
+          `INSERT INTO db_mutation_events (
+            migration_id, trace_key, runtime_side, table_name, operation,
+            row_fingerprint, drift_against_baseline, correlation_status
+          ) VALUES (
+            $1, '00-0004-bad-test-000000000000001-01', 'baseline', 'public.orders', 'INSERT',
+            'sha256:${"b".repeat(64)}', false, 'invalid_status'
+          )`,
+          [MIGRATION_A_ID],
+        ),
+      "23514",
+      "invalid correlation_status must be rejected by CHECK constraint",
+    );
+
+    await db.exec(down0004);
+    const colRes = await db.query(
+      `SELECT column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'db_mutation_events' AND column_name = 'correlation_status'`,
+    );
+    assert.equal(colRes.rows.length, 0);
+  });
 });

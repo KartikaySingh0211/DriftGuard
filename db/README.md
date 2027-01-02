@@ -10,6 +10,8 @@ This directory contains versioned PostgreSQL migrations, deterministic redacted 
 - `migrations/0002_mutation_event_idempotency.down.sql` — Reverts `uq_db_mutation_events_migration_event_key`, drops `event_key`, and deletes `'0002_mutation_event_idempotency'` from `schema_migrations`.
 - `migrations/0003_gate_p99_breached_column.sql` — Additive migration adding `p99_breached BOOLEAN NOT NULL DEFAULT false` to `gate_evaluations` so consecutive-window latency gating reads typed state instead of parsing `reason` text ([ADR-0013](../docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md)).
 - `migrations/0003_gate_p99_breached_column.down.sql` — Drops `p99_breached` from `gate_evaluations` and deletes `'0003_gate_p99_breached_column'` from `schema_migrations`.
+- `migrations/0004_mutation_event_correlation_status.sql` — Additive migration adding nullable `correlation_status TEXT CHECK (correlation_status IS NULL OR correlation_status IN ('matched', 'mismatch', 'unmatched', 'overflow_duplicate', 'reconnect_degraded'))` to `db_mutation_events` so collector outage/reconnect overlaps persist as explicit `HOLD` signals instead of being dropped or causing false `ROLLBACK`s ([ADR-0013](../docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md)).
+- `migrations/0004_mutation_event_correlation_status.down.sql` — Drops `correlation_status` from `db_mutation_events` and deletes `'0004_mutation_event_correlation_status'` from `schema_migrations`.
 - `seeds/001_sample_migration.sql` — Idempotent, fully redacted fixture dataset (including an out-of-order DB mutation event with `trace_id = NULL` and valid full 64-hex SHA-256 row fingerprints).
 - `hooks/row_fingerprint_emitter.sql` — **Opt-in** PostgreSQL 13+ trigger hook (`driftguard_emit_row_fingerprint()`) emitting metadata-only `pg_notify` row fingerprint events (NOT automatically applied by `0001_initial_schema.sql`).
 
@@ -27,6 +29,7 @@ Using `psql`:
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0001_initial_schema.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0002_mutation_event_idempotency.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0003_gate_p99_breached_column.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0004_mutation_event_correlation_status.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seeds/001_sample_migration.sql
 ```
 
@@ -35,6 +38,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seeds/001_sample_migration.sql
 Rollback (disposable/development databases ONLY):
 
 ```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0004_mutation_event_correlation_status.down.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0003_gate_p99_breached_column.down.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0002_mutation_event_idempotency.down.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/0001_initial_schema.down.sql
