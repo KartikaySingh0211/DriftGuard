@@ -18,6 +18,10 @@ const REPO_ROOT = path.resolve(__dirname, "../../..");
 const SCHEMA_0001_PATH = path.join(REPO_ROOT, "db/migrations/0001_initial_schema.sql");
 const SCHEMA_0002_PATH = path.join(REPO_ROOT, "db/migrations/0002_mutation_event_idempotency.sql");
 const SCHEMA_0003_PATH = path.join(REPO_ROOT, "db/migrations/0003_gate_p99_breached_column.sql");
+const SCHEMA_0004_PATH = path.join(
+  REPO_ROOT,
+  "db/migrations/0004_mutation_event_correlation_status.sql",
+);
 const TRIGGER_HOOK_PATH = path.join(REPO_ROOT, "db/hooks/row_fingerprint_emitter.sql");
 
 const CONTAINER_NAME = "dg-collector-pg";
@@ -167,11 +171,13 @@ describe("Collector PostgreSQL 16 integration (LISTEN/NOTIFY + control-plane)", 
     const schema0001 = await readFile(SCHEMA_0001_PATH, "utf8");
     const schema0002 = await readFile(SCHEMA_0002_PATH, "utf8");
     const schema0003 = await readFile(SCHEMA_0003_PATH, "utf8");
+    const schema0004 = await readFile(SCHEMA_0004_PATH, "utf8");
     const triggerHook = await readFile(TRIGGER_HOOK_PATH, "utf8");
 
     await adminPool.query(schema0001);
     await adminPool.query(schema0002);
     await adminPool.query(schema0003);
+    await adminPool.query(schema0004);
     await adminPool.query(triggerHook);
 
     // Fixture table wired to the real row_fingerprint_emitter trigger.

@@ -18,7 +18,7 @@ Post-`v1.1.0` engineering audits surfaced four correctness, coupling, and reprod
 
 Constraints:
 - Keep database migrations strictly additive and backward-compatible with `v1.1.0` rows.
-- Preserve immediate drift detection for verified two-sided fingerprint mismatches — never suppress real divergence.
+- Preserve drift detection for verified two-sided fingerprint mismatches (emitted on TTL expiry / flush under timeout-bounded multiset matching) — never suppress real divergence.
 - Maintain zero new external runtime dependencies and preserve all fail-closed safety invariants.
 
 ## Options Considered
@@ -52,9 +52,9 @@ Constraints:
 - **Option B — Emit all unmatched events with `driftAgainstBaseline: true` regardless of reconnect state**
   - *Pros:* Never suppresses any potential gap.
   - *Cons / Why rejected:* Turns brief network blips or PostgreSQL failovers into false automated `ROLLBACK`s on healthy migrations.
-- **Option C — Bounded `reconnectGraceMs` suppressing only `correlationStatus === "unmatched"` events while emitting `"mismatch"` and `"overflow_duplicate"` immediately (Chosen)**
-  - *Pros:* Prevents false `ROLLBACK`s from disconnect-dropped single-sided notifications while still firing immediate drift alerts for verified two-sided mismatches and overflow duplicates; surfaces suppressed counts via `suppressedReconnectGraceDrift` and warn logs carrying `nonDurableGapPossible: true`.
-  - *Cons:* Genuine single-sided missing writes occurring strictly inside the grace window after a real disconnect are suppressed (counted and logged explicitly). Single-sided baseline-only collectors should set `reconnectGraceMs: 0` if they expect unmatched events to emit immediately.
+- **Option C — Bounded `reconnectGraceMs` handling only `correlationStatus === "unmatched"` events while emitting `"mismatch"` on TTL expiry and `"overflow_duplicate"` on arrival (Chosen)**
+  - *Pros:* Prevents false `ROLLBACK`s from disconnect-dropped single-sided notifications while still firing drift alerts for verified two-sided mismatches (timeout-bounded at `correlatorTtlMs`) and overflow duplicates (on arrival); surfaces overlap counts via `suppressedReconnectGraceDrift` and warn logs carrying `nonDurableGapPossible: true`.
+  - *Cons:* Genuine single-sided missing writes whose waiting period overlaps a real disconnect/grace interval emit as `reconnect_degraded` (`HOLD`) rather than immediate `ROLLBACK`. Single-sided baseline-only collectors should set `reconnectGraceMs: 0` if they expect unmatched events to emit as drift.
 
 ### 4. End-to-End `db_row_mismatch` Verification Path
 - **Option A — Keep synthetic HTTP-injected fingerprint trace**
@@ -104,3 +104,14 @@ Constraints:
      ```
 3. **Revert code changes safely:** Each concern (`db/migrations/0003`, `DbMutationCorrelator`, `reconnectGraceMs`, `demo-e2e.mjs`) is cleanly scoped and can be reverted via standard Git revert PR without affecting `traffic_traces` or `db_mutation_events` history.
 4. **Operational containment:** Monitor `suppressedReconnectGraceDrift` alongside `reconnectCount`; investigate any sustained reconnect storm immediately rather than raising `reconnectGraceMs` to mask DB instability.
+
+## Addendum (2027-01-02 — `fix/review-polish-5-items`)
+
+1. **Wait-period overlap check & `reconnect_degraded` HOLD signal (replacing expiry-time suppression):**
+   - *Bug fixed:* Because both `reconnectGraceMs` and `correlatorTtlMs` default to `5_000` ms, checking `nowMs() < reconnectGraceUntilMs` at TTL expiry let events arriving after reconnect expire *after* the grace window closed and still emit `driftAgainstBaseline: true`. Previously, suppressed unmatched events were also discarded silently.
+   - *Fix:* `DbMutationCorrelator` now exposes `waitingSinceMs` (`bucket.createdAtMs`) on drained `"unmatched"` events and shares the collector's `nowMs` clock. `@driftguard/collector` tracks bounded per-side outage/reconnect intervals (`[outageStartMs, recoveredAtMs + reconnectGraceMs]`, capped at `64` finalized entries). Any unmatched event whose waiting period `[waitingSinceMs, currentMs]` overlaps an outage interval emits `driftAgainstBaseline: false, correlationStatus: "reconnect_degraded"` instead of being dropped. Migration [`db/migrations/0004_mutation_event_correlation_status.sql`](../../db/migrations/0004_mutation_event_correlation_status.sql) persists `correlation_status`, and `evaluateGateWindow()` transitions clean windows with `reconnect_degraded` events to **`HOLD`** (while hard DB drift, error-rate delta, and hard parity floor breaches still trigger `ROLLBACK`).
+   - *Rollback:* Set `DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS=0` or revert `0004` via `0004_mutation_event_correlation_status.down.sql` on disposable databases.
+2. **Why timeout-bounded multiset mismatch emission was kept over cardinality fast-path:**
+   - Emitting mismatches immediately upon reaching an assumed row count (`expectedCardinality`) would require knowing per-trace cardinality in advance and adding fields to the closed 7-key `pg_notify` payload. Keeping TTL-bounded emission for two-sided `"mismatch"` events is simpler, requires zero schema/trigger changes, and eliminates false positives on reordered multi-row inserts.
+3. **Service-executed DB writes in `scripts/demo-e2e.mjs`:**
+   - Removed the harness-driven `emitOrderInsert` SQL helper. Both [`examples/orders-python/server.py`](../../examples/orders-python/server.py) and [`examples/orders-rust/src/pg.rs`](../../examples/orders-rust/src/pg.rs) now implement zero-dependency, parameterized PostgreSQL v3 (`SCRAM-SHA-256`) inserts inside `POST /v1/orders` when `ORDERS_DB_HOST` is configured. In `db_row_mismatch`, Python writes `total_cents` and Rust writes `total_cents + 1` to separate isolated PostgreSQL 16 databases while returning identical HTTP `201` responses (`detectionPath: "service_db_write_pg_trigger_listen_notify_collector"`).

@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "benchmark": "phase-4.2-e2e-migration",
-  "executedAt": "2027-01-01T16:52:23.111Z",
-  "completedAt": "2027-01-01T16:52:45.260Z",
+  "executedAt": "2027-01-02T10:34:00.850Z",
+  "completedAt": "2027-01-02T10:34:24.945Z",
   "environment": {
     "nodeVersion": "v24.4.1",
     "platform": "win32",
@@ -25,11 +25,11 @@
       "dbDriftCount": 0,
       "migrationStatus": "shadow",
       "baselineLatencyMs": {
-        "min": 3.06,
-        "p50": 4.81,
-        "p95": 11.66,
-        "p99": 14.41,
-        "max": 14.41
+        "min": 3.15,
+        "p50": 4.75,
+        "p95": 15.89,
+        "p99": 19.85,
+        "max": 19.85
       }
     },
     "rounding_drift": {
@@ -68,7 +68,7 @@
     },
     "db_row_mismatch": {
       "faultMode": "db_row_mismatch",
-      "detectionPath": "pg_trigger_listen_notify_collector",
+      "detectionPath": "service_db_write_pg_trigger_listen_notify_collector",
       "requestsSent": 5,
       "httpRequestsSent": 5,
       "correlatedDbMutationEvents": 2,
@@ -105,11 +105,11 @@
       "concurrency": 5,
       "baselineErrors": 0,
       "baselineLatencyMs": {
-        "min": 12.05,
-        "p50": 13.72,
-        "p95": 23.17,
-        "p99": 23.8,
-        "max": 23.8
+        "min": 12.04,
+        "p50": 13.49,
+        "p95": 14.68,
+        "p99": 15.54,
+        "max": 15.54
       },
       "candidateTimedOut": 30,
       "candidateFailed": 0,

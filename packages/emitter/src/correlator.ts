@@ -53,6 +53,7 @@ function toCorrelatedEvent(
   lagMs: number,
   driftAgainstBaseline: boolean,
   correlationStatus: CorrelationStatus,
+  waitingSinceMs?: number,
 ): CorrelatedMutationEvent {
   return Object.freeze({
     migrationId: item.migrationId,
@@ -65,6 +66,7 @@ function toCorrelatedEvent(
     driftAgainstBaseline,
     occurredAt: item.occurredAt,
     correlationStatus,
+    ...(waitingSinceMs !== undefined ? { waitingSinceMs } : {}),
   });
 }
 
@@ -162,7 +164,7 @@ export class DbMutationCorrelator {
       }
       this.flushedUnmatched += 1;
       this.correlatedDrift += 1;
-      out.push(toCorrelatedEvent(item, 0, true, "unmatched"));
+      out.push(toCorrelatedEvent(item, 0, true, "unmatched", bucket.createdAtMs));
       drained += 1;
     }
 
@@ -173,7 +175,7 @@ export class DbMutationCorrelator {
       }
       this.flushedUnmatched += 1;
       this.correlatedDrift += 1;
-      out.push(toCorrelatedEvent(item, 0, true, "unmatched"));
+      out.push(toCorrelatedEvent(item, 0, true, "unmatched", bucket.createdAtMs));
       drained += 1;
     }
 

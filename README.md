@@ -13,26 +13,6 @@
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2013%2B-4169E1?logo=postgresql&logoColor=white)](db/migrations/0001_initial_schema.sql)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Demo Video / GIF (60–90s) — Recording Slot:** No recording is committed yet. To add a short walkthrough clip covering `npm run demo` → healthy `PASS` → `db_row_mismatch` auto-`ROLLBACK` → correlated trace diff inspection, save a sanitized GIF or MP4 at `docs/assets/demo/driftguard-demo.gif` (or `.mp4`, targeting `1280×720`, zero secrets or local paths visible) and embed it here:
->
-> ```markdown
-> ![DriftGuard 60–90s end-to-end demo](docs/assets/demo/driftguard-demo.gif)
-> ```
-
----
-
-## Decisions and lessons
-
-DriftGuard is a zero-downtime migration control plane that mirrors live traffic asynchronously, correlates HTTP response parity with PostgreSQL row-fingerprint mutations, and automatically rolls traffic back on silent behavioral or database drift. It exists because standard blue/green deploys and aggregate 5xx/latency dashboards miss HTTP `200` rounding errors, wrong column writes, and shadow-traffic outages during runtime rewrites.
-
-Two trade-offs shaped the architecture:
-- **PostgreSQL `LISTEN/NOTIFY` + bounded `reconnectGraceMs` over WAL/Debezium CDC:** Keeps the self-hosted footprint to a single lightweight Node.js daemon (`@driftguard/collector`) with zero replication-slot disk risk or JVM/Kafka cluster, at the cost of non-durable notifications during disconnects. A `5,000` ms reconnect grace window (`DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS`) suppresses single-sided disconnect noise while still firing immediate drift on verified two-sided mismatches.
-- **Custom zero-dependency Node.js shadow proxy over Envoy or a Rust data plane:** Gives DriftGuard built-in raw-header smuggling guards, pre-egress PII redaction, and `Idempotency-Key` write isolation in one TypeScript monorepo. In our single-process loopback load run (`npm run benchmark:load`, `9,000` measured requests, `3,000` per mode at concurrency `25`), `0` errors/drops occurred and `proxied_baseline_only` added `+12.33` ms p99 (`throughputRatio: 0.455`) while `proxied_shadow_100` added `+23.57` ms p99 (`throughputRatio: 0.206`, `+103.12 MiB` shared-process RSS delta) — see [`docs/benchmarks/README.md`](docs/benchmarks/README.md) for the single-process contention caveat.
-
-One real bug worth sharing: early Node 20 and Node 22 runs cancelled 3–4 timer-driven unit tests in `@driftguard/control-plane` (`gate-fsm.test.mjs`, `unit.test.mjs`) while Node 24 passed them all, because `.unref()`'d timers let the event loop exit before async assertions settled. Scoped `keepAlive` timers cleaned up in `finally` made all three LTS lines pass cleanly (`46/46 pass, 0 cancelled` on Node 20, 22, and 24).
-
-**AI workflow:** DriftGuard was built with AI-assisted coding and review workflows backed by mandatory ADRs, automated unit and live PostgreSQL 16 integration tests, ESLint/Prettier checks, security verification, and explicit sign-off on every change.
-
 ---
 
 ## 💡 Why DriftGuard?
@@ -46,6 +26,20 @@ When you rewrite a live service in a new language or runtime, standard blue/gree
 - **Latency-Only Rollback Blind Spots:** Faster p99 latency on the new service does not matter if database writes diverge or error rates climb.
 
 For a concrete walkthrough (clearly labeled illustrative, zero fabricated business metrics), see **[`docs/case-studies/orders-pricing-migration.md`](docs/case-studies/orders-pricing-migration.md)** and the alternatives matrix in **[`docs/benchmarks/README.md`](docs/benchmarks/README.md#why-driftguard-vs-alternatives)**.
+
+---
+
+## Decisions and lessons
+
+DriftGuard is a zero-downtime migration control plane that mirrors live traffic asynchronously, correlates HTTP response parity with PostgreSQL row-fingerprint mutations, and automatically rolls traffic back on silent behavioral or database drift. It exists because standard blue/green deploys and aggregate 5xx/latency dashboards miss HTTP `200` rounding errors, wrong column writes, and shadow-traffic outages during runtime rewrites.
+
+Two trade-offs shaped the architecture:
+- **PostgreSQL `LISTEN/NOTIFY` + bounded `reconnectGraceMs` over WAL/Debezium CDC:** Keeps the self-hosted footprint to a single lightweight Node.js daemon (`@driftguard/collector`) with zero replication-slot disk risk or JVM/Kafka cluster, at the cost of non-durable notifications during disconnects. A configurable reconnect grace window (`DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS`, default `5,000` ms) checks whether an unmatched event's waiting period overlapped a disconnect/reconnect window — emitting `reconnect_degraded` so the control plane **HOLDs** rather than silently dropping or false-rolling back — while verified two-sided mismatches still emit as drift on TTL expiry (timeout-bounded matching).
+- **Custom zero-dependency Node.js shadow proxy over Envoy or a Rust data plane:** Gives DriftGuard built-in raw-header smuggling guards, pre-egress PII redaction, and `Idempotency-Key` write isolation in one TypeScript monorepo. Full single-process loopback load-benchmark numbers and contention caveats live in [`docs/benchmarks/README.md`](docs/benchmarks/README.md).
+
+One real bug worth sharing: early Node 20 and Node 22 runs cancelled several timer-driven unit tests in `@driftguard/control-plane` (`gate-fsm.test.mjs`, `unit.test.mjs`) while Node 24 passed them all, because `.unref()`'d timers let the event loop exit before async assertions settled. Scoped `keepAlive` timers cleaned up in `finally` made all three LTS lines pass cleanly.
+
+**AI workflow:** I used AI coding tools while building DriftGuard, reviewing diffs, decisions, and test outputs myself (edit this sentence to match your own workflow).
 
 ---
 
@@ -114,7 +108,7 @@ packages/
   emitter/                  # @driftguard/emitter — row fingerprinting & multiset correlator SDK
   proxy/                    # @driftguard/proxy — non-blocking shadow proxy & write-path guard
 db/
-  migrations/               # Versioned PostgreSQL 13+ migrations (0001–0003 up/down SQL)
+  migrations/               # Versioned PostgreSQL 13+ migrations (0001–0004 up/down SQL)
   hooks/                    # Opt-in row fingerprint pg_notify trigger hook
   seeds/                    # Idempotent, redacted sample dataset
 examples/
@@ -178,11 +172,11 @@ npm run build && make demo
 
 | Scenario | Requests | Baseline Errors | Gate Decision | Observed Behavior |
 | :--- | ---: | ---: | :--- | :--- |
-| `healthy_parity` | 25 | 0 | `PASS` | `100%` parity, `10` isolated writes, `0` DB drift, baseline p99 `14.41` ms |
+| `healthy_parity` | 25 | 0 | `PASS` | `100%` parity, `10` isolated writes, `0` DB drift, baseline p99 `19.85` ms |
 | `rounding_drift` | 20 | 0 | `ROLLBACK` | Rounding mismatch detected; proxy reset to `0%`/`0%` via webhook |
 | `http_500_spike` | 20 | 0 | `ROLLBACK` | Candidate error spike (`errorRateDelta: 1`); proxy reset to `0%`/`0%` |
-| `db_row_mismatch` | 5 | 0 | `ROLLBACK` | `100%` HTTP parity overridden by live PG trigger + collector `pg-sha256-canonical-json` mismatch (`5 < 20` samples) |
-| `candidate_hang` | 30 | 0 | — | `2000` ms hang cut at `200` ms timeout (`30/30`); baseline p99 `23.8` ms |
+| `db_row_mismatch` | 5 | 0 | `ROLLBACK` | `4` GET + `1` POST: Python & Rust write directly to isolated PG DBs; collector detects `pg-sha256-canonical-json` mismatch (`5 < 20` samples) |
+| `candidate_hang` | 30 | 0 | — | `2000` ms hang cut at `200` ms timeout (`30/30`); baseline p99 `15.54` ms |
 
 > [!NOTE]
 > `examples/orders-python/` and `examples/orders-rust/` are **synthetic demo fixtures only** (not production templates). Always bind published container ports to `127.0.0.1` (`-p 127.0.0.1:<port>:8082`).
@@ -214,9 +208,9 @@ Side-by-side redacted JSON payloads (`total: 199.99` vs. `200`), structured diff
 
 Headline results from reproducible commands (full matrix, per-workspace counts, Node 20/22/24 notes, security smoke checks, and CI job details live in **[`docs/verification.md`](docs/verification.md)**):
 
-- **Unit & contract tests (`npm test`):** `264 pass, 0 fail, 0 cancelled, 1 skip` *(Windows symlink `EPERM` skip in `@driftguard/diff`)*
-- **Live PostgreSQL 16 integration:** `control-plane` `21/21 pass`, `collector` `6/6 pass` *(least-privilege `driftguard_writer`, `0001`–`0003` migrations)*
-- **End-to-end demo (`npm run demo`):** `result: "PASS"` in `22.149s` (5 scenarios + live dual-DB PG trigger/collector + live `next start` console checks)
+- **Unit & contract tests (`npm test`):** `266 pass, 0 fail, 0 cancelled, 1 skip` *(Windows symlink `EPERM` skip in `@driftguard/diff`)*
+- **Live PostgreSQL 16 integration:** `control-plane` `21/21 pass`, `collector` `6/6 pass` *(least-privilege `driftguard_writer`, `0001`–`0004` migrations)*
+- **End-to-end demo (`npm run demo`):** `result: "PASS"` in `24.095s` (5 scenarios incl. live Python/Rust DB writes + PG triggers + collector + live `next start` console checks)
 - **Proxy benchmarks:** `benchmark:proxy` `0` baseline errors across 6 fault modes; `benchmark:load` `0` errors across `9,000` measured requests ([`docs/benchmarks/README.md`](docs/benchmarks/README.md))
 - **Replay CLI & security:** `npx --no-install driftguard-replay` `18/18 passed`; `npm audit --omit=dev --audit-level=high` `0 vulnerabilities`
 
@@ -251,8 +245,8 @@ Every architectural, schema, dependency, and policy choice is recorded in `docs/
 - 🔌 **[docs/api-contracts.md](docs/api-contracts.md)** — Ingestion, diff/replay, proxy Admin API, control-plane, collector, and console BFF contracts.
 - ✅ **[docs/verification.md](docs/verification.md)** — Full command matrix, per-workspace test counts, Node 20/22/24 compatibility, security smoke checks, and CI details.
 - 📊 **[docs/benchmarks/README.md](docs/benchmarks/README.md)** — Proxy load-overhead results, end-to-end demo results, methodology, and alternatives comparison.
-- 🧪 **[docs/case-studies/orders-pricing-migration.md](docs/case-studies/orders-pricing-migration.md)** — Illustrative engineering walkthrough of migrating `POST /v1/pricing/quote` (Python → Rust).
-- 🗄️ **[db/README.md](db/README.md)** — PostgreSQL migrations (`0001`–`0003`), rollback scripts, seeds, roles, and trigger hook setup.
+- 🧪 **[docs/case-studies/orders-pricing-migration.md](docs/case-studies/orders-pricing-migration.md)** — Illustrative engineering walkthrough of migrating `POST /v1/orders` (Python → Rust).
+- 🗄️ **[db/README.md](db/README.md)** — PostgreSQL migrations (`0001`–`0004`), rollback scripts, seeds, roles, and trigger hook setup.
 - 🔀 **[docs/git-workflow.md](docs/git-workflow.md)** — Branching model, Conventional Commits, PR checks, and SemVer tags.
 - ⚙️ **[docs/runbooks/proxy-deployment-and-tuning.md](docs/runbooks/proxy-deployment-and-tuning.md)** — Deploying, tuning, and troubleshooting `driftguard-proxy`.
 - 🚨 **[docs/runbooks/rollback-and-drift.md](docs/runbooks/rollback-and-drift.md)** — Handling `HOLD`/`ROLLBACK` alerts, DB drift debugging, and collector operations.

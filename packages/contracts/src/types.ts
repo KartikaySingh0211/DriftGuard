@@ -7,6 +7,7 @@
  */
 
 import type {
+  CORRELATION_STATUSES,
   DB_OPERATIONS,
   GATE_DECISIONS,
   HTTP_METHODS,
@@ -25,6 +26,7 @@ export type SideEffectMode = (typeof SIDE_EFFECT_MODES)[number];
 export type ParityStatus = (typeof PARITY_STATUSES)[number];
 export type RuntimeSide = (typeof RUNTIME_SIDES)[number];
 export type DbOperation = (typeof DB_OPERATIONS)[number];
+export type CorrelationStatus = (typeof CORRELATION_STATUSES)[number];
 export type GateDecision = (typeof GATE_DECISIONS)[number];
 export type RedactionCategory = (typeof REDACTION_CATEGORIES)[number];
 
@@ -142,6 +144,7 @@ export interface DbMutationEventRow {
   row_fingerprint: string;
   lag_ms: number;
   drift_against_baseline: boolean;
+  correlation_status?: CorrelationStatus | null;
   occurred_at: string;
   ingested_at: string;
 }
@@ -196,6 +199,7 @@ export interface IngestionOrphanMutationPayload {
   rowFingerprint: string;
   lagMs?: number | undefined;
   driftAgainstBaseline?: boolean | undefined;
+  correlationStatus?: CorrelationStatus | undefined;
   occurredAt?: string | undefined;
 }
 

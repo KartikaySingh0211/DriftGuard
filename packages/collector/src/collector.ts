@@ -153,6 +153,7 @@ export function createCollector(
     maxEntries: config.correlatorMaxEntries,
     ttlMs: config.correlatorTtlMs,
     maxEventsPerKey: config.correlatorMaxEventsPerKey,
+    clock: nowMs,
   });
 
   const sides: SideManagerState[] = [
@@ -192,6 +193,15 @@ export function createCollector(
   let stopped = false;
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
 
+  interface OutageInterval {
+    readonly startMs: number;
+    endMs: number;
+  }
+
+  const MAX_OUTAGE_INTERVALS = 64;
+  const outageIntervals: OutageInterval[] = [];
+  const openSideOutages = new Map<RuntimeSide, OutageInterval>();
+
   let received = 0;
   let droppedUnlistedChannel = 0;
   let droppedInvalidPayload = 0;
@@ -199,27 +209,85 @@ export function createCollector(
   let droppedQueueFull = 0;
   let reconnectCount = 0;
   let suppressedReconnectGraceDrift = 0;
-  let reconnectGraceUntilMs = 0;
   let correlatorFlushed = 0;
 
-  const activateReconnectGrace = (): void => {
-    if (config.reconnectGraceMs > 0) {
-      reconnectGraceUntilMs = Math.max(reconnectGraceUntilMs, nowMs() + config.reconnectGraceMs);
+  const pruneOutageIntervals = (currentMs: number): void => {
+    const retentionMs = Math.max(config.correlatorTtlMs, config.reconnectGraceMs) * 2 + 60_000;
+    let i = 0;
+    while (i < outageIntervals.length) {
+      const interval = outageIntervals[i];
+      if (
+        interval !== undefined &&
+        Number.isFinite(interval.endMs) &&
+        currentMs - interval.endMs > retentionMs
+      ) {
+        outageIntervals.splice(i, 1);
+      } else {
+        i += 1;
+      }
     }
+    while (outageIntervals.length > MAX_OUTAGE_INTERVALS) {
+      const dropIndex = outageIntervals.findIndex((item) => Number.isFinite(item.endMs));
+      if (dropIndex === -1) {
+        break;
+      }
+      outageIntervals.splice(dropIndex, 1);
+    }
+  };
+
+  const markSideOutageStarted = (side: RuntimeSide): void => {
+    if (config.reconnectGraceMs <= 0) {
+      return;
+    }
+    if (openSideOutages.has(side)) {
+      return;
+    }
+    const startMs = nowMs();
+    pruneOutageIntervals(startMs);
+    const interval: OutageInterval = { startMs, endMs: Number.POSITIVE_INFINITY };
+    openSideOutages.set(side, interval);
+    outageIntervals.push(interval);
+  };
+
+  const markSideOutageRecovered = (side: RuntimeSide): void => {
+    const interval = openSideOutages.get(side);
+    if (interval === undefined) {
+      return;
+    }
+    const recoveredAtMs = nowMs();
+    interval.endMs = recoveredAtMs + config.reconnectGraceMs;
+    openSideOutages.delete(side);
+    pruneOutageIntervals(recoveredAtMs);
+  };
+
+  const didWaitOverlapOutage = (waitStartMs: number, waitEndMs: number): boolean => {
+    if (config.reconnectGraceMs <= 0) {
+      return false;
+    }
+    const safeStartMs = Math.min(waitStartMs, waitEndMs);
+    const safeEndMs = Math.max(waitStartMs, waitEndMs);
+    for (const interval of outageIntervals) {
+      if (safeStartMs <= interval.endMs && safeEndMs >= interval.startMs) {
+        return true;
+      }
+    }
+    return false;
   };
 
   const emitCorrelated = (events: readonly Parameters<typeof sink.enqueue>[0][]): void => {
     if (events.length === 0) {
       return;
     }
-    const inReconnectGrace = config.reconnectGraceMs > 0 && nowMs() < reconnectGraceUntilMs;
+    const currentMs = nowMs();
+    pruneOutageIntervals(currentMs);
     const toSend: Parameters<typeof sink.enqueue>[0][] = [];
 
     for (const event of events) {
+      const waitStartMs = event.waitingSinceMs ?? currentMs;
       if (
-        inReconnectGrace &&
         event.correlationStatus === "unmatched" &&
-        event.driftAgainstBaseline === true
+        event.driftAgainstBaseline === true &&
+        didWaitOverlapOutage(waitStartMs, currentMs)
       ) {
         suppressedReconnectGraceDrift += 1;
         logger.emit({
@@ -227,10 +295,17 @@ export function createCollector(
           event: "correlator_unmatched_during_reconnect_grace",
           migrationId: config.migrationId,
           side: event.runtimeSide,
-          reasonCode: "RECONNECT_GRACE_SUPPRESSED",
+          reasonCode: "RECONNECT_DEGRADED_HOLD",
           suppressedReconnectGraceDrift,
           nonDurableGapPossible: true,
         });
+        toSend.push(
+          Object.freeze({
+            ...event,
+            driftAgainstBaseline: false,
+            correlationStatus: "reconnect_degraded" as const,
+          }),
+        );
         continue;
       }
       toSend.push(event);
@@ -341,7 +416,7 @@ export function createCollector(
       return;
     }
     reconnectCount += 1;
-    activateReconnectGrace();
+    markSideOutageStarted(state.side);
     const backoffMs = computeBackoffMs(state.reconnectAttempt);
     state.reconnectAttempt += 1;
 
@@ -494,7 +569,7 @@ export function createCollector(
       state.connected = true;
       state.reconnectAttempt = 0;
       if (reconnectCount >= 1) {
-        activateReconnectGrace();
+        markSideOutageRecovered(state.side);
       }
       startKeepalive(state, epoch);
 

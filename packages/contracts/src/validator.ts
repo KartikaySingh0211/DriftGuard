@@ -19,6 +19,7 @@ import {
   BATCH_ID_PATTERN,
   BEARER_PREFIX,
   CONTROL_CHAR_PATTERN,
+  CORRELATION_STATUSES,
   DB_OPERATIONS,
   EVENT_KEY_PATTERN,
   HMAC_MAX_SKEW_SECONDS,
@@ -57,6 +58,7 @@ import {
 import { estimatePgJsonbByteLength, isDeniedHeaderName } from "./redactor.js";
 import type {
   AuthModeResult,
+  CorrelationStatus,
   DbOperation,
   HeaderMap,
   HmacVerifyOptions,
@@ -118,6 +120,7 @@ const DB_MUTATION_KEYS: ReadonlySet<string> = new Set([
 const ORPHAN_MUTATION_KEYS: ReadonlySet<string> = new Set([
   "eventKey",
   "traceKey",
+  "correlationStatus",
   ...DB_MUTATION_KEYS,
 ]);
 
@@ -127,6 +130,7 @@ const SIDE_EFFECT_MODE_SET: ReadonlySet<string> = new Set(SIDE_EFFECT_MODES);
 const PARITY_STATUS_SET: ReadonlySet<string> = new Set(PARITY_STATUSES);
 const RUNTIME_SIDE_SET: ReadonlySet<string> = new Set(RUNTIME_SIDES);
 const DB_OPERATION_SET: ReadonlySet<string> = new Set(DB_OPERATIONS);
+const CORRELATION_STATUS_SET: ReadonlySet<string> = new Set(CORRELATION_STATUSES);
 
 const MAX_SAFETY_DEPTH = MAX_REDACTION_DEPTH + 4;
 const BEARER_PREFIX_LENGTH = BEARER_PREFIX.length;
@@ -822,12 +826,27 @@ function validateOrphanMutation(
     return commonRes;
   }
 
+  let correlationStatus: CorrelationStatus | undefined;
+  if (Object.prototype.hasOwnProperty.call(raw, "correlationStatus")) {
+    const rawStatus = raw["correlationStatus"];
+    if (typeof rawStatus !== "string" || !CORRELATION_STATUS_SET.has(rawStatus)) {
+      return fail(
+        400,
+        "INVALID_PAYLOAD",
+        `${path}.correlationStatus must be one of ${CORRELATION_STATUSES.join(", ")}.`,
+        reqId,
+      );
+    }
+    correlationStatus = rawStatus as CorrelationStatus;
+  }
+
   return {
     ok: true,
     value: {
       eventKey,
       traceKey,
       ...commonRes.value,
+      ...(correlationStatus !== undefined ? { correlationStatus } : {}),
     },
   };
 }

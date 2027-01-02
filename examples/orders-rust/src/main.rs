@@ -4,6 +4,8 @@
 // verification. Serves deterministic synthetic order data with zero PII and
 // startup-only fault injection controlled exclusively via ORDERS_FAULT_MODE.
 
+mod pg;
+
 use std::collections::HashSet;
 use std::env;
 use std::io::{self, Read, Write};
@@ -30,7 +32,7 @@ enum FaultMode {
     Healthy,
     RoundingDrift,
     Http500Spike,
-    // HTTP behavior matches Healthy; DB row divergence is driven externally by the harness.
+    // HTTP behavior matches Healthy; candidate persists total_cents + 1 to its PostgreSQL DB.
     DbRowMismatch,
     CandidateHang,
 }
@@ -61,10 +63,11 @@ impl FaultMode {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct AppConfig {
     fault_mode: FaultMode,
     hang_ms: u64,
+    db: Option<pg::PgConfig>,
 }
 
 struct ConcurrencyGuard {
@@ -716,7 +719,7 @@ fn parse_create_order_json(raw: &[u8]) -> Result<CreateOrderInput, &'static str>
     })
 }
 
-fn handle_connection(mut stream: TcpStream, config: AppConfig) {
+fn handle_connection(mut stream: TcpStream, config: &AppConfig) {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
@@ -895,6 +898,31 @@ fn handle_connection(mut stream: TcpStream, config: AppConfig) {
             }
         };
         let total_cents = input.quantity * input.unit_price_cents;
+        if let Some(ref db_cfg) = config.db {
+            let persisted_total_cents = if config.fault_mode == FaultMode::DbRowMismatch {
+                total_cents.saturating_add(1)
+            } else {
+                total_cents
+            };
+            let order_insert = pg::OrderInsert {
+                order_id: &resolved_order_id,
+                sku: &input.sku,
+                quantity: input.quantity,
+                total_cents: persisted_total_cents,
+                status: "confirmed",
+                trace_key,
+            };
+            if let Err(code) = pg::insert_order(db_cfg, &order_insert) {
+                write_json_response(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &format!("{{\"error\":\"{code}\",\"code\":\"DB_WRITE_FAILED\"}}"),
+                    trace_key,
+                );
+                return;
+            }
+        }
         let body = build_order_json(
             &resolved_order_id,
             &input.sku,
@@ -954,12 +982,56 @@ fn load_config() -> Result<(String, u16, AppConfig), String> {
         Err(_) => DEFAULT_HANG_MS,
     };
 
+    let db = match env::var("ORDERS_DB_HOST") {
+        Ok(raw_host) => {
+            let host = raw_host.trim().to_string();
+            if host.is_empty() {
+                None
+            } else {
+                let port_raw = env::var("ORDERS_DB_PORT").unwrap_or_else(|_| "5432".to_string());
+                let port_trimmed = port_raw.trim();
+                if !is_digits_canonical(port_trimmed) {
+                    return Err("ORDERS_DB_PORT must be an integer between 1 and 65535".to_string());
+                }
+                let port = port_trimmed
+                    .parse::<u16>()
+                    .map_err(|_| "ORDERS_DB_PORT must be an integer between 1 and 65535".to_string())?;
+                if port == 0 {
+                    return Err("ORDERS_DB_PORT must be an integer between 1 and 65535".to_string());
+                }
+                let database = env::var("ORDERS_DB_NAME").unwrap_or_default().trim().to_string();
+                let user = env::var("ORDERS_DB_USER").unwrap_or_else(|_| "postgres".to_string()).trim().to_string();
+                let password = env::var("ORDERS_DB_PASSWORD").unwrap_or_default();
+                let runtime_side = env::var("ORDERS_DB_RUNTIME_SIDE")
+                    .unwrap_or_else(|_| "candidate".to_string())
+                    .trim()
+                    .to_string();
+                if database.is_empty() || user.is_empty() {
+                    return Err("ORDERS_DB_NAME and ORDERS_DB_USER are required when ORDERS_DB_HOST is set".to_string());
+                }
+                if runtime_side != "baseline" && runtime_side != "candidate" {
+                    return Err("ORDERS_DB_RUNTIME_SIDE must be 'baseline' or 'candidate'".to_string());
+                }
+                Some(pg::PgConfig {
+                    host,
+                    port,
+                    database,
+                    user,
+                    password,
+                    runtime_side,
+                })
+            }
+        }
+        Err(_) => None,
+    };
+
     Ok((
         host,
         port,
         AppConfig {
             fault_mode,
             hang_ms,
+            db,
         },
     ))
 }
@@ -989,6 +1061,7 @@ fn main() {
     let _ = io::stdout().flush();
 
     let active_requests = Arc::new(AtomicUsize::new(0));
+    let shared_config = Arc::new(config);
 
     for incoming in listener.incoming() {
         let mut stream = match incoming {
@@ -1011,9 +1084,10 @@ fn main() {
             }
         };
 
+        let cfg_clone = Arc::clone(&shared_config);
         thread::spawn(move || {
             let _hold = guard;
-            handle_connection(stream, config);
+            handle_connection(stream, &cfg_clone);
         });
     }
 }

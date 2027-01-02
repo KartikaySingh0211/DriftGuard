@@ -119,6 +119,7 @@ interface WindowTraceMetricsRow {
 
 interface WindowDriftCountRow {
   db_drift_count: string;
+  reconnect_degraded_count: string;
 }
 
 interface PreviousEvalRow {
@@ -520,10 +521,12 @@ export class GateService {
     );
 
     const driftRes = await client.query<WindowDriftCountRow>(
-      `SELECT COALESCE(COUNT(*), 0)::text AS db_drift_count
+      `SELECT
+         COALESCE(COUNT(*) FILTER (WHERE drift_against_baseline = true), 0)::text AS db_drift_count,
+         COALESCE(COUNT(*) FILTER (WHERE correlation_status = 'reconnect_degraded'), 0)::text AS reconnect_degraded_count
        FROM db_mutation_events
        WHERE migration_id = $1
-         AND drift_against_baseline = true
+         AND (drift_against_baseline = true OR correlation_status = 'reconnect_degraded')
          AND occurred_at >= $2::timestamptz
          AND occurred_at < $3::timestamptz`,
       [migrationId, windowStartIso, windowEndIso],
@@ -532,6 +535,7 @@ export class GateService {
     const t = traceRes.rows[0];
     const d = driftRes.rows[0];
     const dbMutationDriftCount = parseCount(d?.db_drift_count);
+    const reconnectDegradedCount = parseCount(d?.reconnect_degraded_count);
     const unmatchedTraceDriftCount = parseCount(t?.unmatched_trace_drift_count);
 
     return {
@@ -542,6 +546,7 @@ export class GateService {
       baselineP99Ms: toNullableFiniteNumber(t?.baseline_p99_ms),
       candidateP99Ms: toNullableFiniteNumber(t?.candidate_p99_ms),
       dbDriftCount: dbMutationDriftCount + unmatchedTraceDriftCount,
+      reconnectDegradedCount,
     };
   }
 

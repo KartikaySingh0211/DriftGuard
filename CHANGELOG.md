@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [1.2.1] - 2027-01-02
+
+Review-polish release hardening reconnect-grace timing, documentation accuracy, and end-to-end demo database write fidelity.
+
+### Fixed
+- **Wait-period overlap check & `reconnect_degraded` HOLD signal ([`db/migrations/0004_mutation_event_correlation_status.sql`](./db/migrations/0004_mutation_event_correlation_status.sql) & `.down.sql`):** Fixed a timing bug where equal `reconnectGraceMs` and `correlatorTtlMs` defaults (`5,000` ms) caused post-reconnect unmatched events to expire after the grace window closed and still emit `driftAgainstBaseline: true`. `DbMutationCorrelator` now exposes `waitingSinceMs` on a shared clock with `@driftguard/collector`, which checks overlap against bounded per-side outage/reconnect intervals and emits `driftAgainstBaseline: false, correlationStatus: "reconnect_degraded"` instead of silently dropping events. Added `correlation_status` persistence, `gate-evaluator.ts` `HOLD` handling for clean windows with `reconnect_degraded` events (while hard DB drift, error spikes, and hard parity floors still `ROLLBACK`), and deterministic timing/schema/FSM regression tests.
+- **Timeout-bounded mismatch wording & `ADR-0013` addendum:** Removed misleading `"immediate"` mismatch phrasing across [`README.md`](./README.md) and `docs/` so docs accurately state that two-sided `"mismatch"` events emit on TTL expiry under multiset matching (while exact matches and `"overflow_duplicate"` emit on arrival). Recorded the rationale in the 2027-01-02 addendum to [`ADR-0013`](./docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md).
+- **Real Python & Rust PostgreSQL writes in `npm run demo`:** Removed harness-driven `emitOrderInsert` SQL from [`scripts/demo-e2e.mjs`](./scripts/demo-e2e.mjs) and added zero-dependency, parameterized PostgreSQL v3 (`SCRAM-SHA-256`) `INSERT` clients inside `POST /v1/orders` in [`examples/orders-python/server.py`](./examples/orders-python/server.py) and [`examples/orders-rust/src/pg.rs`](./examples/orders-rust/src/pg.rs) (offline Docker build). Regenerated [`docs/benchmarks/phase-4.2-e2e-results.json`](./docs/benchmarks/phase-4.2-e2e-results.json) (`detectionPath: "service_db_write_pg_trigger_listen_notify_collector"`, `result: "PASS"` in `24.095s`).
+
+### Changed
+- **`README.md` top cleanup:** Removed the unrecorded demo placeholder block, moved `Why DriftGuard?` above `Decisions and lessons`, removed load-benchmark numbers from `Decisions and lessons` (keeping them in [`docs/benchmarks/README.md`](./docs/benchmarks/README.md)), and left a concise editable first-person AI workflow sentence.
+- **Case study cleanup:** Renamed `What DriftGuard Caught` to `What the demo scenarios show` in [`docs/case-studies/orders-pricing-migration.md`](./docs/case-studies/orders-pricing-migration.md) and removed references to nonexistent `quotes` / `quote_lines` tables so the walkthrough matches the real `POST /v1/orders` / `public.orders` demo scenarios.
+
+### Previous Unreleased Notes (Merged on `main` at `91454f4`)
 - **Typed `gate_evaluations.p99_breached` column ([`db/migrations/0003_gate_p99_breached_column.sql`](./db/migrations/0003_gate_p99_breached_column.sql) & `.down.sql`):** Replaced reason-string parsing in `didPreviousEvaluationBreachP99()` with explicit boolean `p99_breached` (`GateEvaluationRow.p99_breached?: boolean`). See [`ADR-0013`](./docs/adr/0013-gate-p99-column-multiset-matching-and-reconnect-grace.md).
 - **Order-independent multiset DB mutation matching (`@driftguard/emitter`):** Replaced FIFO arrival-order matching in `DbMutationCorrelator` with exact-`rowFingerprint` multiset matching and exported `CorrelationStatus` (`"matched" | "mismatch" | "unmatched" | "overflow_duplicate"`).
 - **Collector reconnect grace window (`@driftguard/collector`):** Added `reconnectGraceMs` (`DRIFTGUARD_COLLECTOR_RECONNECT_GRACE_MS`, default `5_000`, `0..60_000`), `suppressedReconnectGraceDrift`, and `correlator_unmatched_during_reconnect_grace` warnings to suppress single-sided disconnect noise while still emitting verified two-sided `"mismatch"` and `"overflow_duplicate"` events immediately.
